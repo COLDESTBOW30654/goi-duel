@@ -731,14 +731,11 @@ func (srv *Server) handleServeSfxFile(w http.ResponseWriter, r *http.Request) {
 	slot := r.PathValue("slot")
 	if packID == "hok" && validSfxSlots[slot] && strings.HasPrefix(slot, "combo") {
 		fn := slot + ".m4a"
-		data, err := embeddedAssets.ReadFile("embedded/audio/sfx/hok/" + fn)
-		if err != nil {
-			http.NotFound(w, r)
+		if data, err := embeddedAssets.ReadFile("embedded/audio/sfx/hok/" + fn); err == nil {
+			w.Header().Set("Content-Type", "audio/mp4")
+			http.ServeContent(w, r, fn, time.Time{}, bytes.NewReader(data))
 			return
 		}
-		w.Header().Set("Content-Type", "audio/mp4")
-		http.ServeContent(w, r, fn, time.Time{}, bytes.NewReader(data))
-		return
 	}
 	full, ok := srv.store.FindSfxFile(packID, slot)
 	if !ok {

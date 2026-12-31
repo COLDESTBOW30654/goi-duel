@@ -50,7 +50,7 @@ export function MistakeModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="goi-dialog-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-panel wide">
         <div className="modal-head">
           <h2 className="modal-title">

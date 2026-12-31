@@ -17,6 +17,7 @@ if ($Extract -or -not (Test-Path "server\embedded\vocab.json")) {
 
 # 2. Build React/TypeScript frontend
 Write-Host "==> Building frontend (web/)..." -ForegroundColor Cyan
+if (Test-Path "web\dist") { Remove-Item -Recurse -Force "web\dist" }
 Push-Location web
 if (-not (Test-Path "node_modules")) {
     npm install

@@ -34,7 +34,7 @@ export function ResultModal({
   );
 
   return (
-    <div className="modal-backdrop">
+    <div className="goi-dialog-scrim">
       <div className="modal-panel wide">
         <div className="modal-head">
           <h2 className="modal-title">

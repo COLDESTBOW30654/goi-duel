@@ -116,6 +116,20 @@ func TestMistakesAndSfxAndTraversal(t *testing.T) {
 	if p, ok := s.FindSfxFile("custom1", "combo1"); !ok || filepath.Ext(p) != ".mp3" {
 		t.Fatalf("FindSfxFile failed: %s %v", p, ok)
 	}
+	if _, err := s.CreateSfxPack("hok", "王者原声", "连击击杀播报音效"); err != nil {
+		t.Fatalf("CreateSfxPack hok: %v", err)
+	}
+	if err := s.SaveSfxSlot("hok", "combo1", "combo1.m4a", bytes.NewReader([]byte("fakem4adata"))); err != nil {
+		t.Fatalf("SaveSfxSlot hok combo1: %v", err)
+	}
+	srv := &Server{store: s}
+	req := httptest.NewRequest(http.MethodGet, "/api/sfx/packs/hok/file/combo1", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "fakem4adata" {
+		t.Fatalf("expected hok combo1 from data dir, got status=%d body=%q", rec.Code, rec.Body.String())
+	}
+
 	if err := s.DeleteSfxPack("wa_synth"); err == nil {
 		t.Fatalf("wa_synth built-in pack should not be deletable")
 	}
