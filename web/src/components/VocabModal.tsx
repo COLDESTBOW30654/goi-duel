@@ -406,8 +406,8 @@ export function VocabModal({ vocab, meta, onVocabChanged, onToast, onClose }: Vo
                     {pageItems.map((w) => (
                       <tr key={w.id} className={w.disabled ? "is-disabled" : ""}>
                         <td style={{ fontVariantNumeric: "tabular-nums" }}>#{w.id}</td>
-                        <td style={{ fontWeight: 700 }}>{w.word}</td>
-                        <td>{w.kana}</td>
+                        <td className="jp-text" style={{ fontWeight: 700 }}>{w.word}</td>
+                        <td className="jp-text">{w.kana}</td>
                         <td>{w.pos}</td>
                         <td>{w.zh}</td>
                         <td>

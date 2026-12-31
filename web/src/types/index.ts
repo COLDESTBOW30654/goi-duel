@@ -31,15 +31,21 @@ export interface AppConfig {
   updateSource: UpdateSource;
   giteeRepo: string;
   giteeBranch: string;
-  githubRepo: string;
-  githubBranch: string;
   giteaBaseUrl: string;
   giteaRepo: string;
   giteaBranch: string;
+  githubRepo: string;
+  githubBranch: string;
   customAppManifestUrl: string;
   customVocabManifestUrl: string;
+  customAnnouncementsUrl: string;
+  customChangelogUrl: string;
   updateFallback: boolean;
+  useReleasesApiFallback: boolean;
   autoCheckUpdates: boolean;
+  silentVocabUpdate: boolean;
+  silentAppUpdate: boolean;
+  readAnnouncementIds: string[];
 }
 
 export interface VocabEntry {
@@ -126,20 +132,97 @@ export interface VersionInfo {
   dataDir: string;
 }
 
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  items: string[];
+}
+
+export interface DownloadOption {
+  label: string;
+  source: string;
+  kind: "exe" | "zip" | "page";
+  url: string;
+  sha256?: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  level: "info" | "important" | "urgent";
+  pinned: boolean;
+  date: string;
+  content: string;
+  linkUrl?: string;
+  linkText?: string;
+}
+
+export interface ResolvedSourceURLs {
+  source: string;
+  repoUrl: string;
+  branch: string;
+  appManifest: string;
+  vocabManifest: string;
+  announcements: string;
+  changelog: string;
+  releasesApi: string;
+  releasesPageUrl: string;
+}
+
 export interface AppUpdateCheckResult {
   configured: boolean;
-  ok?: boolean;
+  ok: boolean;
   source?: string;
   manifestUrl?: string;
   currentVersion: string;
   latestVersion?: string;
-  hasUpdate?: boolean;
+  minVersion?: string;
+  hasUpdate: boolean;
+  forceUpdate: boolean;
+  isForced: boolean;
+  silentUpdate: boolean;
   releaseDate?: string;
   notes?: string;
+  changelog?: ChangelogEntry[];
   downloadUrl?: string;
   sha256?: string;
+  downloads?: DownloadOption[];
+  superseded?: boolean;
+  checkedAt?: string;
   message?: string;
   error?: string;
+}
+
+export interface UpdateState {
+  lastCheckedAt: string;
+  lastAppCheck?: AppUpdateCheckResult;
+  forcedVersion?: string;
+  minVersion?: string;
+  forcedNotes?: string;
+  forcedUrl?: string;
+  forcedSha256?: string;
+  stagedVersion?: string;
+  stagedPath?: string;
+  stagedSha256?: string;
+  stagedKind?: string;
+  stagedAt?: string;
+  announcements?: AnnouncementItem[];
+  annUpdatedAt?: string;
+  changelog?: ChangelogEntry[];
+}
+
+export interface BootstrapUpdatesResponse {
+  skipped: boolean;
+  appCheck?: AppUpdateCheckResult;
+  state: UpdateState;
+  sources: ResolvedSourceURLs[];
+  vocabUpdated?: boolean;
+  vocabVersion?: string;
+  words?: VocabEntry[];
+  meta?: VocabMeta;
+  annRefreshed?: boolean;
+  announcements?: AnnouncementItem[];
+  annUpdatedAt?: string;
 }
 
 export interface VocabUpdateCheckResult {

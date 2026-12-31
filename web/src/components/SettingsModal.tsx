@@ -5,12 +5,15 @@ import type {
   AppConfig,
   AppUpdateCheckResult,
   BgmTrack,
+  ResolvedSourceURLs,
   SfxPack,
   UpdateSource,
+  UpdateState,
   VersionInfo,
 } from "../types";
 import {
   IconClose,
+  IconDownload,
   IconMusic,
   IconPlay,
   IconRefresh,
@@ -25,6 +28,9 @@ interface SettingsModalProps {
   currentBgmName: string;
   sfxPacks: SfxPack[];
   version: VersionInfo | null;
+  updateState: UpdateState | null;
+  resolvedSources: ResolvedSourceURLs[];
+  onUpdateStateChange: (st: UpdateState) => void;
   onUpdateCfg: (patch: Partial<AppConfig>) => void;
   onBgmTracksChange: (tracks: BgmTrack[]) => void;
   onNextBgm: () => void;
@@ -41,6 +47,9 @@ export function SettingsModal({
   currentBgmName,
   sfxPacks,
   version,
+  updateState,
+  resolvedSources,
+  onUpdateStateChange,
   onUpdateCfg,
   onBgmTracksChange,
   onNextBgm,
@@ -51,7 +60,9 @@ export function SettingsModal({
   const [tab, setTab] = useState<SettingsTab>("general");
   const [newPackId, setNewPackId] = useState("");
   const [newPackName, setNewPackName] = useState("");
-  const [appUpdateRes, setAppUpdateRes] = useState<AppUpdateCheckResult | null>(null);
+  const [appUpdateRes, setAppUpdateRes] = useState<AppUpdateCheckResult | null>(
+    updateState?.lastAppCheck || null,
+  );
   const [busy, setBusy] = useState(false);
 
   const bgmFileRef = useRef<HTMLInputElement | null>(null);
@@ -140,13 +151,45 @@ export function SettingsModal({
   const handleCheckAppUpdate = async () => {
     setBusy(true);
     try {
-      const res = await api.checkAppUpdate();
-      setAppUpdateRes(res);
-      if (!res.configured) onToast(res.message || "未配置更新源");
-      else if (res.ok === false) onToast(res.error || "检查失败");
+      const resp = await api.checkAppUpdate();
+      setAppUpdateRes(resp.result);
+      onUpdateStateChange(resp.state);
+      if (!resp.result.configured) onToast(resp.result.message || "未配置更新源");
+      else if (!resp.result.ok) onToast(resp.result.error || "检查失败");
+      else if (resp.result.superseded) onToast(`发现更新版本 v${resp.result.latestVersion}，已清除旧暂存`);
     } catch (e) {
       onToast(e instanceof Error ? e.message : "检查失败");
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStageUpdate = async (preferredUrl = "") => {
+    setBusy(true);
+    try {
+      const resp = await api.stageAppUpdate(preferredUrl);
+      setAppUpdateRes(resp.result);
+      onUpdateStateChange(resp.state);
+      if (resp.state.stagedVersion) {
+        onToast(`v${resp.state.stagedVersion} 已校验暂存，点击重启完成更新`);
+      } else if (resp.message) {
+        onToast(resp.message);
+      }
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "下载暂存失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    if (!window.confirm(`确定重启并应用 v${updateState?.stagedVersion} 更新吗？（旧版将备份到 data/backups/）`)) return;
+    setBusy(true);
+    try {
+      await api.applyAppUpdate();
+      onToast("正在重启应用更新…");
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "重启更新失败");
       setBusy(false);
     }
   };
@@ -477,18 +520,41 @@ export function SettingsModal({
           )}
 
           {tab === "update" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div className="flex-row">
-                <span className="chip">程序版本 v{version?.version || "2.0.0"}</span>
-                <span className="chip ochre">词库版本 {version?.vocabVersion || "—"}</span>
-                <span className="chip">构建时间 {version?.buildTime || "dev"}</span>
+                <span className="chip mono-path">程序 v{version?.version || "2.1.0"}</span>
+                <span className="chip ochre mono-path">词库 {version?.vocabVersion || "—"}</span>
+                <span className="chip mono-path">构建 {version?.buildTime || "dev"}</span>
+                {updateState?.lastCheckedAt && (
+                  <span className="muted-note">上次检查：{updateState.lastCheckedAt}</span>
+                )}
               </div>
 
+              {updateState?.stagedVersion && (
+                <div
+                  className="flex-row"
+                  style={{
+                    padding: "8px 12px",
+                    border: "1.5px solid var(--take)",
+                    borderRadius: 4,
+                    background: "var(--take-tint)",
+                  }}
+                >
+                  <strong style={{ color: "var(--take)", fontSize: 13 }}>
+                    已就绪待更新：v{updateState.stagedVersion}（{updateState.stagedKind?.toUpperCase()}）
+                  </strong>
+                  <div className="spacer" />
+                  <button className="btn sm primary" onClick={handleApplyUpdate} disabled={busy}>
+                    立即重启应用更新
+                  </button>
+                </div>
+              )}
+
               <div className="flex-row">
-                <strong style={{ width: 120 }}>主更新源：</strong>
+                <strong style={{ width: 96 }}>主更新源：</strong>
                 {(
                   [
-                    ["gitee", "Gitee（国内推荐）"],
+                    ["gitee", "Gitee（默认）"],
                     ["gitea", "自建 Gitea"],
                     ["github", "GitHub"],
                     ["custom", "自定义 URL"],
@@ -504,98 +570,139 @@ export function SettingsModal({
                 ))}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 120px", gap: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "110px 1fr 90px", gap: 8, alignItems: "center" }}>
+                <span className="muted-note" style={{ fontWeight: 700 }}>Gitee（最新）</span>
                 <input
-                  className="field"
-                  placeholder="Gitee 仓库（例：username/jp-word-battle）"
+                  className="field mono-path"
+                  placeholder="https://gitee.com/coldestbow30654/goi-duel"
                   value={cfg.giteeRepo}
                   onChange={(e) => onUpdateCfg({ giteeRepo: e.target.value })}
                 />
                 <input
-                  className="field"
+                  className="field mono-path"
                   placeholder="分支"
                   value={cfg.giteeBranch}
                   onChange={(e) => onUpdateCfg({ giteeBranch: e.target.value })}
                 />
 
+                <span className="muted-note" style={{ fontWeight: 700 }}>自建 Gitea</span>
                 <input
-                  className="field"
-                  placeholder="GitHub 仓库（例：username/jp-word-battle）"
+                  className="field mono-path"
+                  placeholder="https://git.blym.top/COLDESTBOW30654/goi-duel"
+                  value={cfg.giteaRepo}
+                  onChange={(e) => onUpdateCfg({ giteaRepo: e.target.value })}
+                />
+                <input
+                  className="field mono-path"
+                  placeholder="分支"
+                  value={cfg.giteaBranch}
+                  onChange={(e) => onUpdateCfg({ giteaBranch: e.target.value })}
+                />
+
+                <span className="muted-note" style={{ fontWeight: 700 }}>GitHub（全量）</span>
+                <input
+                  className="field mono-path"
+                  placeholder="https://github.com/COLDESTBOW30654/goi-duel"
                   value={cfg.githubRepo}
                   onChange={(e) => onUpdateCfg({ githubRepo: e.target.value })}
                 />
                 <input
-                  className="field"
+                  className="field mono-path"
                   placeholder="分支"
                   value={cfg.githubBranch}
                   onChange={(e) => onUpdateCfg({ githubBranch: e.target.value })}
                 />
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 100px", gap: 8 }}>
-                <input
-                  className="field"
-                  placeholder="自建 Gitea 地址（例：https://git.example.com）"
-                  value={cfg.giteaBaseUrl}
-                  onChange={(e) => onUpdateCfg({ giteaBaseUrl: e.target.value })}
-                />
-                <input
-                  className="field"
-                  placeholder="仓库（例：user/repo）"
-                  value={cfg.giteaRepo}
-                  onChange={(e) => onUpdateCfg({ giteaRepo: e.target.value })}
-                />
-                <input
-                  className="field"
-                  placeholder="分支"
-                  value={cfg.giteaBranch}
-                  onChange={(e) => onUpdateCfg({ giteaBranch: e.target.value })}
-                />
-              </div>
-
               {cfg.updateSource === "custom" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <input
-                    className="field"
-                    placeholder="自定义 app.json 清单 URL"
+                    className="field mono-path"
+                    placeholder="自定义 app.json 完整 URL"
                     value={cfg.customAppManifestUrl}
                     onChange={(e) => onUpdateCfg({ customAppManifestUrl: e.target.value })}
                   />
                   <input
-                    className="field"
-                    placeholder="自定义 vocab.json 清单 URL"
+                    className="field mono-path"
+                    placeholder="自定义 vocab.json 完整 URL"
                     value={cfg.customVocabManifestUrl}
                     onChange={(e) => onUpdateCfg({ customVocabManifestUrl: e.target.value })}
+                  />
+                  <input
+                    className="field mono-path"
+                    placeholder="自定义 announcements.json 完整 URL"
+                    value={cfg.customAnnouncementsUrl}
+                    onChange={(e) => onUpdateCfg({ customAnnouncementsUrl: e.target.value })}
+                  />
+                  <input
+                    className="field mono-path"
+                    placeholder="自定义 CHANGELOG.md 完整 URL"
+                    value={cfg.customChangelogUrl}
+                    onChange={(e) => onUpdateCfg({ customChangelogUrl: e.target.value })}
                   />
                 </div>
               )}
 
-              <div className="flex-row">
-                <label className="flex-row muted-note" style={{ cursor: "pointer" }}>
+              <div className="flex-row" style={{ gap: 14 }}>
+                <label className="flex-row muted-note" style={{ cursor: "pointer", gap: 5 }}>
+                  <input
+                    type="checkbox"
+                    checked={cfg.autoCheckUpdates}
+                    onChange={(e) => onUpdateCfg({ autoCheckUpdates: e.target.checked })}
+                  />
+                  启动后台检查更新与公告
+                </label>
+                <label className="flex-row muted-note" style={{ cursor: "pointer", gap: 5 }}>
                   <input
                     type="checkbox"
                     checked={cfg.updateFallback}
                     onChange={(e) => onUpdateCfg({ updateFallback: e.target.checked })}
                   />
-                  主源不可达时按 Gitee → Gitea → GitHub 顺序自动回退
+                  Gitee → Gitea → GitHub 回退
+                </label>
+                <label className="flex-row muted-note" style={{ cursor: "pointer", gap: 5 }}>
+                  <input
+                    type="checkbox"
+                    checked={cfg.useReleasesApiFallback}
+                    onChange={(e) => onUpdateCfg({ useReleasesApiFallback: e.target.checked })}
+                  />
+                  Releases API 兜底
+                </label>
+                <label className="flex-row muted-note" style={{ cursor: "pointer", gap: 5 }}>
+                  <input
+                    type="checkbox"
+                    checked={cfg.silentVocabUpdate}
+                    onChange={(e) => onUpdateCfg({ silentVocabUpdate: e.target.checked })}
+                  />
+                  词库静默更新
+                </label>
+                <label className="flex-row muted-note" style={{ cursor: "pointer", gap: 5 }}>
+                  <input
+                    type="checkbox"
+                    checked={cfg.silentAppUpdate}
+                    onChange={(e) => onUpdateCfg({ silentAppUpdate: e.target.checked })}
+                  />
+                  程序静默暂存
                 </label>
                 <div className="spacer" />
                 <button className="btn sm primary" onClick={handleCheckAppUpdate} disabled={busy}>
                   <IconRefresh size={14} />
-                  检查程序更新
+                  检查更新
                 </button>
               </div>
 
               {appUpdateRes && (
                 <div style={{ padding: 12, background: "var(--washi)", border: "1.5px solid var(--ink)", borderRadius: 4 }}>
                   {!appUpdateRes.configured && <div className="muted-note">{appUpdateRes.message}</div>}
-                  {appUpdateRes.configured && appUpdateRes.ok === false && (
+                  {appUpdateRes.configured && !appUpdateRes.ok && (
                     <div style={{ color: "var(--shu)", fontSize: 13 }}>{appUpdateRes.error}</div>
                   )}
                   {appUpdateRes.configured && appUpdateRes.ok && (
-                    <div style={{ fontSize: 13 }}>
-                      <div className="flex-row" style={{ marginBottom: 4 }}>
+                    <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="flex-row">
                         <span className="chip ai">源：{appUpdateRes.source}</span>
+                        {appUpdateRes.isForced && <span className="chip shu">强制更新</span>}
+                        {appUpdateRes.superseded && <span className="chip ochre">已清除旧暂存</span>}
                         <strong>
                           {appUpdateRes.hasUpdate
                             ? `发现新版本 v${appUpdateRes.latestVersion}`
@@ -603,23 +710,52 @@ export function SettingsModal({
                         </strong>
                       </div>
                       {appUpdateRes.notes && <div className="muted-note">{appUpdateRes.notes}</div>}
-                      {appUpdateRes.hasUpdate && appUpdateRes.downloadUrl && (
-                        <a
-                          href={appUpdateRes.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn sm accent-shu"
-                          style={{ marginTop: 8, textDecoration: "none" }}
-                        >
-                          前往发布页下载
-                        </a>
+                      {appUpdateRes.hasUpdate && appUpdateRes.downloads && appUpdateRes.downloads.length > 0 && (
+                        <div className="flex-row">
+                          {appUpdateRes.downloads.map((d) =>
+                            d.kind === "exe" || d.kind === "zip" ? (
+                              <button
+                                key={d.url}
+                                className="btn sm primary"
+                                disabled={busy || !d.sha256}
+                                onClick={() => handleStageUpdate(d.url)}
+                                title={d.sha256 ? `SHA256: ${d.sha256}` : "缺少 SHA256"}
+                              >
+                                <IconDownload size={13} />
+                                {d.label}
+                              </button>
+                            ) : (
+                              <a
+                                key={d.url}
+                                href={d.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn sm"
+                                style={{ textDecoration: "none" }}
+                              >
+                                {d.label}
+                              </a>
+                            ),
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
               )}
 
-              <div className="muted-note" style={{ margin: 0 }}>
+              {resolvedSources.length > 0 && (
+                <div style={{ border: "1px solid var(--rule-strong)", borderRadius: 4, padding: "8px 10px", background: "var(--paper)" }}>
+                  <div className="muted-note" style={{ fontWeight: 700, marginBottom: 4 }}>已解析清单地址：</div>
+                  {resolvedSources.map((s) => (
+                    <div key={s.source} className="mono-path muted-note" style={{ fontSize: 11 }}>
+                      [{s.source}] {s.appManifest}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="muted-note mono-path" style={{ margin: 0 }}>
                 {version?.dataDir || "data/"}
               </div>
             </div>

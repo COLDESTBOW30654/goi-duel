@@ -2,9 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/csv"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +20,7 @@ import (
 )
 
 const (
-	AppVersion          = "2.0.0"
+	AppVersion          = "2.1.0"
 	DefaultVocabVersion = "2026.12.31-r1"
 	MaxBackups          = 10
 )
@@ -86,48 +84,59 @@ type Config struct {
 	UpdateSource           string           `json:"updateSource"` // gitee | github | gitea | custom
 	GiteeRepo              string           `json:"giteeRepo"`
 	GiteeBranch            string           `json:"giteeBranch"`
-	GithubRepo             string           `json:"githubRepo"`
-	GithubBranch           string           `json:"githubBranch"`
 	GiteaBaseUrl           string           `json:"giteaBaseUrl"`
 	GiteaRepo              string           `json:"giteaRepo"`
 	GiteaBranch            string           `json:"giteaBranch"`
+	GithubRepo             string           `json:"githubRepo"`
+	GithubBranch           string           `json:"githubBranch"`
 	CustomAppManifestUrl   string           `json:"customAppManifestUrl"`
 	CustomVocabManifestUrl string           `json:"customVocabManifestUrl"`
+	CustomAnnouncementsUrl string           `json:"customAnnouncementsUrl"`
+	CustomChangelogUrl     string           `json:"customChangelogUrl"`
 	UpdateFallback         bool             `json:"updateFallback"`
+	UseReleasesApiFallback bool             `json:"useReleasesApiFallback"`
 	AutoCheckUpdates       bool             `json:"autoCheckUpdates"`
+	SilentVocabUpdate      bool             `json:"silentVocabUpdate"`
+	SilentAppUpdate        bool             `json:"silentAppUpdate"`
+	ReadAnnouncementIDs    []string         `json:"readAnnouncementIds"`
 }
 
 func defaultConfig() Config {
 	return Config{
-		RangeMode:        "current",
-		ProgressStart:    1442,
-		GroupSize:        30,
-		CustomFrom:       1442,
-		CustomTo:         1471,
-		LevelFilter:      "all",
-		PosFilter:        "all",
-		RoundSize:        15,
-		QuestionMode:     "mixed",
-		TimeLimit:        0,
-		ShowExp:          true,
-		ComboTheme:       "wa",
-		ActiveSfxPack:    "wa_synth",
-		SfxVolume:        0.85,
-		SfxEnabled:       true,
-		BgmVolume:        0.26,
-		BgmEnabled:       true,
-		BgmDucking:       true,
-		TtsRepeat:        2,
-		TtsRate:          0.85,
-		ShuffleBags:      map[string][]int{},
-		UpdateSource:     "gitee",
-		GiteeRepo:        "COLDESTBOW30654/goi-duel",
-		GiteeBranch:      "main",
-		GithubRepo:       "COLDESTBOW30654/goi-duel",
-		GithubBranch:     "main",
-		GiteaBranch:      "main",
-		UpdateFallback:   true,
-		AutoCheckUpdates: false,
+		RangeMode:              "current",
+		ProgressStart:          1442,
+		GroupSize:              30,
+		CustomFrom:             1442,
+		CustomTo:               1471,
+		LevelFilter:            "all",
+		PosFilter:              "all",
+		RoundSize:              15,
+		QuestionMode:           "mixed",
+		TimeLimit:              0,
+		ShowExp:                true,
+		ComboTheme:             "wa",
+		ActiveSfxPack:          "wa_synth",
+		SfxVolume:              0.85,
+		SfxEnabled:             true,
+		BgmVolume:              0.26,
+		BgmEnabled:             true,
+		BgmDucking:             true,
+		TtsRepeat:              2,
+		TtsRate:                0.85,
+		ShuffleBags:            map[string][]int{},
+		UpdateSource:           "gitee",
+		GiteeRepo:              DefaultGiteeRepoURL,
+		GiteeBranch:            "main",
+		GiteaRepo:              DefaultGiteaRepoURL,
+		GiteaBranch:            "main",
+		GithubRepo:             DefaultGithubRepoURL,
+		GithubBranch:           "main",
+		UpdateFallback:         true,
+		UseReleasesApiFallback: true,
+		AutoCheckUpdates:       true,
+		SilentVocabUpdate:      false,
+		SilentAppUpdate:        false,
+		ReadAnnouncementIDs:    []string{},
 	}
 }
 
@@ -209,24 +218,6 @@ type customPackMeta struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-}
-
-type AppManifest struct {
-	Version     string `json:"version"`
-	ReleaseDate string `json:"releaseDate"`
-	Notes       string `json:"notes"`
-	DownloadURL string `json:"downloadUrl"`
-	SHA256      string `json:"sha256"`
-}
-
-type VocabManifest struct {
-	VocabVersion string `json:"vocabVersion"`
-	UpdatedAt    string `json:"updatedAt"`
-	WordCount    int    `json:"wordCount"`
-	Path         string `json:"path"`
-	URL          string `json:"url"`
-	SHA256       string `json:"sha256"`
-	Notes        string `json:"notes"`
 }
 
 type Store struct {
@@ -393,6 +384,9 @@ func normalizeConfig(cfg *Config) {
 	default:
 		cfg.UpdateSource = "gitee"
 	}
+	if cfg.ReadAnnouncementIDs == nil {
+		cfg.ReadAnnouncementIDs = []string{}
+	}
 	if strings.TrimSpace(cfg.GiteeBranch) == "" {
 		cfg.GiteeBranch = "main"
 	}
@@ -401,6 +395,20 @@ func normalizeConfig(cfg *Config) {
 	}
 	if strings.TrimSpace(cfg.GiteaBranch) == "" {
 		cfg.GiteaBranch = "main"
+	}
+	// Migrate legacy owner/repo shorthand or empty fields to full repository URLs.
+	cfg.GiteeRepo = normalizeRepoFullURL("gitee", cfg.GiteeRepo, DefaultGiteeRepoURL)
+	cfg.GithubRepo = normalizeRepoFullURL("github", cfg.GithubRepo, DefaultGithubRepoURL)
+	if strings.TrimSpace(cfg.GiteaRepo) == "" {
+		cfg.GiteaRepo = DefaultGiteaRepoURL
+	} else if !strings.HasPrefix(strings.TrimSpace(cfg.GiteaRepo), "http://") && !strings.HasPrefix(strings.TrimSpace(cfg.GiteaRepo), "https://") {
+		base := strings.TrimRight(strings.TrimSpace(cfg.GiteaBaseUrl), "/")
+		if base == "" {
+			base = "https://git.blym.top"
+		}
+		cfg.GiteaRepo = base + "/" + strings.Trim(strings.TrimSpace(cfg.GiteaRepo), "/")
+	} else {
+		cfg.GiteaRepo = normalizeRepoFullURL("gitea", cfg.GiteaRepo, DefaultGiteaRepoURL)
 	}
 }
 
@@ -1263,128 +1271,4 @@ func (s *Store) FindSfxFile(packID, slot string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// --- Multi-mirror Update Helpers (Gitee / Gitea / GitHub / Custom) ---
-
-type MirrorCandidate struct {
-	Source string `json:"source"`
-	URL    string `json:"url"`
-}
-
-func buildRepoRawURL(source, baseURL, repo, branch, relPath string) string {
-	repo = strings.Trim(strings.TrimSpace(repo), "/")
-	if repo == "" {
-		return ""
-	}
-	if branch == "" {
-		branch = "main"
-	}
-	relPath = strings.TrimPrefix(strings.TrimSpace(relPath), "/")
-	switch source {
-	case "gitee":
-		return fmt.Sprintf("https://gitee.com/%s/raw/%s/%s", repo, branch, relPath)
-	case "github":
-		return fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/%s", repo, branch, relPath)
-	case "gitea":
-		base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-		if base == "" {
-			return ""
-		}
-		return fmt.Sprintf("%s/%s/raw/branch/%s/%s", base, repo, branch, relPath)
-	default:
-		return ""
-	}
-}
-
-func (s *Store) UpdateCandidates(cfg Config, kind string) []MirrorCandidate {
-	file := "manifests/" + kind + ".json"
-	order := []string{cfg.UpdateSource}
-	if cfg.UpdateFallback {
-		for _, src := range []string{"gitee", "gitea", "github", "custom"} {
-			if src != cfg.UpdateSource {
-				order = append(order, src)
-			}
-		}
-	}
-	var out []MirrorCandidate
-	for _, src := range order {
-		var u string
-		switch src {
-		case "gitee":
-			u = buildRepoRawURL("gitee", "", cfg.GiteeRepo, cfg.GiteeBranch, file)
-		case "github":
-			u = buildRepoRawURL("github", "", cfg.GithubRepo, cfg.GithubBranch, file)
-		case "gitea":
-			u = buildRepoRawURL("gitea", cfg.GiteaBaseUrl, cfg.GiteaRepo, cfg.GiteaBranch, file)
-		case "custom":
-			if kind == "app" {
-				u = strings.TrimSpace(cfg.CustomAppManifestUrl)
-			} else {
-				u = strings.TrimSpace(cfg.CustomVocabManifestUrl)
-			}
-		}
-		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
-			out = append(out, MirrorCandidate{Source: src, URL: u})
-		}
-	}
-	return out
-}
-
-func (s *Store) fetchURL(u string, maxBytes int64) ([]byte, error) {
-	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
-		return nil, errors.New("仅支持 http/https 更新源地址")
-	}
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "jp-word-battle/"+AppVersion)
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
-}
-
-func verifySHA256(data []byte, expected string) error {
-	expected = strings.ToLower(strings.TrimSpace(expected))
-	if expected == "" {
-		return nil
-	}
-	sum := sha256.Sum256(data)
-	actual := hex.EncodeToString(sum[:])
-	if actual != expected {
-		return fmt.Errorf("SHA256 校验失败（期望 %s，实际 %s）", expected[:12], actual[:12])
-	}
-	return nil
-}
-
-func compareSemver(a, b string) int {
-	pa := strings.Split(strings.TrimPrefix(strings.TrimSpace(a), "v"), ".")
-	pb := strings.Split(strings.TrimPrefix(strings.TrimSpace(b), "v"), ".")
-	n := len(pa)
-	if len(pb) > n {
-		n = len(pb)
-	}
-	for i := 0; i < n; i++ {
-		var va, vb int
-		if i < len(pa) {
-			va, _ = strconv.Atoi(pa[i])
-		}
-		if i < len(pb) {
-			vb, _ = strconv.Atoi(pb[i])
-		}
-		if va < vb {
-			return -1
-		}
-		if va > vb {
-			return 1
-		}
-	}
-	return 0
 }

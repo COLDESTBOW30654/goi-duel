@@ -60,8 +60,16 @@ func (srv *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/vocab/backups", srv.handleListBackups)
 	mux.HandleFunc("POST /api/vocab/backups/{name}/restore", srv.handleRestoreBackup)
 
-	// Multi-mirror updates (Gitee / Gitea / GitHub / Custom)
+	// Multi-mirror updates, releases, announcements & changelog
+	mux.HandleFunc("GET /api/updates/status", srv.handleGetUpdateStatus)
+	mux.HandleFunc("POST /api/updates/bootstrap", srv.handleBootstrapUpdates)
 	mux.HandleFunc("POST /api/update/check", srv.handleCheckAppUpdate)
+	mux.HandleFunc("POST /api/update/stage", srv.handleStageAppUpdate)
+	mux.HandleFunc("POST /api/update/apply", srv.handleApplyAppUpdate)
+	mux.HandleFunc("GET /api/announcements", srv.handleGetAnnouncements)
+	mux.HandleFunc("POST /api/announcements/refresh", srv.handleRefreshAnnouncements)
+	mux.HandleFunc("POST /api/announcements/read", srv.handleMarkAnnouncementsRead)
+	mux.HandleFunc("GET /api/changelog", srv.handleGetChangelog)
 	mux.HandleFunc("POST /api/vocab/update/check", srv.handleCheckVocabUpdate)
 	mux.HandleFunc("POST /api/vocab/update/apply", srv.handleApplyVocabUpdate)
 
@@ -307,56 +315,232 @@ func (srv *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"words": words, "meta": meta})
 }
 
-// --- Multi-mirror Updates ---
+// --- Multi-mirror Updates, Releases, Announcements & Changelog ---
+
+func (srv *Server) handleGetUpdateStatus(w http.ResponseWriter, _ *http.Request) {
+	cfg, _ := srv.store.LoadConfig()
+	st := srv.store.LoadUpdateState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"currentVersion": AppVersion,
+		"state":          st,
+		"sources":        srv.store.ResolveSources(cfg),
+	})
+}
 
 func (srv *Server) handleCheckAppUpdate(w http.ResponseWriter, _ *http.Request) {
+	cfg, _ := srv.store.LoadConfig()
+	res := srv.store.CheckAppUpdate(cfg)
+	st := srv.store.LoadUpdateState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"result": res,
+		"state":  st,
+	})
+}
+
+func (srv *Server) handleStageAppUpdate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PreferredURL string `json:"preferredUrl"`
+	}
+	_ = readJSONBody(r, &body, 1<<16)
+	cfg, _ := srv.store.LoadConfig()
+	// Always re-fetch remote first to ensure we stage the latest version.
+	res := srv.store.CheckAppUpdate(cfg)
+	if !res.OK {
+		writeErr(w, http.StatusBadGateway, res.Error)
+		return
+	}
+	if !res.HasUpdate {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"message": "当前已是最新版本",
+			"result":  res,
+			"state":   srv.store.LoadUpdateState(),
+		})
+		return
+	}
+	st, err := srv.store.StageAppUpdate(res.LatestVersion, res.Downloads, body.PreferredURL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+		"state":  st,
+	})
+}
+
+func (srv *Server) handleApplyAppUpdate(w http.ResponseWriter, _ *http.Request) {
+	exe, err := os.Executable()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := srv.store.ApplyStagedUpdateAndRestart(exe); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	if srv.shutdown != nil {
+		go func() {
+			time.Sleep(180 * time.Millisecond)
+			srv.shutdown()
+		}()
+	}
+}
+
+func (srv *Server) handleGetAnnouncements(w http.ResponseWriter, _ *http.Request) {
+	st := srv.store.LoadUpdateState()
+	items := st.Announcements
+	if items == nil {
+		items = []AnnouncementItem{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":     items,
+		"updatedAt": st.AnnUpdatedAt,
+	})
+}
+
+func (srv *Server) handleRefreshAnnouncements(w http.ResponseWriter, _ *http.Request) {
+	cfg, _ := srv.store.LoadConfig()
+	items, updatedAt, src, err := srv.store.RefreshAnnouncements(cfg)
+	if err != nil {
+		st := srv.store.LoadUpdateState()
+		cached := st.Announcements
+		if cached == nil {
+			cached = []AnnouncementItem{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        false,
+			"error":     err.Error(),
+			"items":     cached,
+			"updatedAt": st.AnnUpdatedAt,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"source":    src,
+		"items":     items,
+		"updatedAt": updatedAt,
+	})
+}
+
+func (srv *Server) handleMarkAnnouncementsRead(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := readJSONBody(r, &body, 1<<16); err != nil {
+		writeErr(w, http.StatusBadRequest, "参数无效")
+		return
+	}
 	cfg, err := srv.store.LoadConfig()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	cands := srv.store.UpdateCandidates(cfg, "app")
-	if len(cands) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"configured":     false,
-			"currentVersion": AppVersion,
-			"message":        "尚未配置更新源仓库（Gitee / GitHub / Gitea / 自定义地址）",
-		})
+	seen := map[string]bool{}
+	for _, id := range cfg.ReadAnnouncementIDs {
+		seen[id] = true
+	}
+	for _, id := range body.IDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			cfg.ReadAnnouncementIDs = append(cfg.ReadAnnouncementIDs, id)
+		}
+	}
+	saved, err := srv.store.SaveConfig(cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var errs []string
-	for _, c := range cands {
-		data, err := srv.store.fetchURL(c.URL, 1<<20)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", c.Source, err))
-			continue
-		}
-		var m AppManifest
-		if err := json.Unmarshal(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}), &m); err != nil {
-			errs = append(errs, fmt.Sprintf("%s: 清单格式无效", c.Source))
-			continue
-		}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (srv *Server) handleGetChangelog(w http.ResponseWriter, _ *http.Request) {
+	cfg, _ := srv.store.LoadConfig()
+	entries, src, err := srv.store.RefreshChangelog(cfg)
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured":     true,
-			"ok":             true,
-			"source":         c.Source,
-			"manifestUrl":    c.URL,
-			"currentVersion": AppVersion,
-			"latestVersion":  m.Version,
-			"hasUpdate":      compareSemver(m.Version, AppVersion) > 0,
-			"releaseDate":    m.ReleaseDate,
-			"notes":          m.Notes,
-			"downloadUrl":    m.DownloadURL,
-			"sha256":         m.SHA256,
+			"ok":      false,
+			"entries": entries,
+			"error":   err.Error(),
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"configured":     true,
-		"ok":             false,
-		"currentVersion": AppVersion,
-		"error":          "所有更新源均不可达：" + strings.Join(errs, "；"),
+		"ok":      true,
+		"source":  src,
+		"entries": entries,
 	})
+}
+
+func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request) {
+	cfg, err := srv.store.LoadConfig()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !cfg.AutoCheckUpdates {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"skipped": true,
+			"state":   srv.store.LoadUpdateState(),
+			"sources": srv.store.ResolveSources(cfg),
+		})
+		return
+	}
+
+	// Short timeout so offline classrooms are never stalled.
+	prevTimeout := srv.store.httpClient.Timeout
+	srv.store.httpClient.Timeout = 4 * time.Second
+	defer func() { srv.store.httpClient.Timeout = prevTimeout }()
+
+	appRes := srv.store.CheckAppUpdate(cfg)
+	annItems, annUpdatedAt, _, annErr := srv.store.RefreshAnnouncements(cfg)
+	_, _, _ = srv.store.RefreshChangelog(cfg)
+
+	vocabUpdated := false
+	vocabVersion := ""
+	var updatedWords []VocabEntry
+	var updatedMeta *VocabMeta
+	if cfg.SilentVocabUpdate {
+		if m, src, vBytes, err := srv.fetchVocabManifestAndData(cfg); err == nil && m.SilentEligible && strings.TrimSpace(m.SHA256) != "" {
+			_, curMeta, _ := srv.store.LoadVocab()
+			if m.VocabVersion != "" && m.VocabVersion != curMeta.VocabVersion {
+				if _, meta, err := srv.store.ApplyImport(vBytes, "json", "merge", "silent:"+src.Source, m.VocabVersion); err == nil {
+					vocabUpdated = true
+					vocabVersion = meta.VocabVersion
+					updatedWords, _, _ = srv.store.LoadVocab()
+					mCopy := meta
+					updatedMeta = &mCopy
+				}
+			}
+		}
+	}
+
+	st := srv.store.LoadUpdateState()
+	if cfg.SilentAppUpdate && appRes.OK && appRes.HasUpdate && appRes.SilentUpdate && st.StagedVersion != appRes.LatestVersion {
+		if nextSt, err := srv.store.StageAppUpdate(appRes.LatestVersion, appRes.Downloads, ""); err == nil {
+			st = nextSt
+		}
+	}
+
+	resp := map[string]any{
+		"skipped":       false,
+		"appCheck":      appRes,
+		"state":         st,
+		"sources":       srv.store.ResolveSources(cfg),
+		"vocabUpdated":  vocabUpdated,
+		"vocabVersion":  vocabVersion,
+		"annRefreshed":  annErr == nil,
+		"announcements": annItems,
+		"annUpdatedAt":  annUpdatedAt,
+	}
+	if vocabUpdated && updatedMeta != nil {
+		resp["words"] = updatedWords
+		resp["meta"] = updatedMeta
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (srv *Server) fetchVocabManifestAndData(cfg Config) (*VocabManifest, MirrorCandidate, []byte, error) {
@@ -366,7 +550,7 @@ func (srv *Server) fetchVocabManifestAndData(cfg Config) (*VocabManifest, Mirror
 	}
 	var errs []string
 	for _, c := range cands {
-		raw, err := srv.store.fetchURL(c.URL, 1<<20)
+		raw, err := srv.store.fetchURL(c.URL, 1<<20, true)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Source, err))
 			continue
@@ -380,18 +564,24 @@ func (srv *Server) fetchVocabManifestAndData(cfg Config) (*VocabManifest, Mirror
 		if dataURL == "" && strings.TrimSpace(m.Path) != "" {
 			switch c.Source {
 			case "gitee":
-				dataURL = buildRepoRawURL("gitee", "", cfg.GiteeRepo, cfg.GiteeBranch, m.Path)
-			case "github":
-				dataURL = buildRepoRawURL("github", "", cfg.GithubRepo, cfg.GithubBranch, m.Path)
+				if p, ok := parseRepoURL("gitee", cfg.GiteeRepo, cfg.GiteeBranch); ok {
+					dataURL = p.RawURL(m.Path)
+				}
 			case "gitea":
-				dataURL = buildRepoRawURL("gitea", cfg.GiteaBaseUrl, cfg.GiteaRepo, cfg.GiteaBranch, m.Path)
+				if p, ok := parseRepoURL("gitea", cfg.GiteaRepo, cfg.GiteaBranch); ok {
+					dataURL = p.RawURL(m.Path)
+				}
+			case "github":
+				if p, ok := parseRepoURL("github", cfg.GithubRepo, cfg.GithubBranch); ok {
+					dataURL = p.RawURL(m.Path)
+				}
 			}
 		}
 		if dataURL == "" {
 			errs = append(errs, fmt.Sprintf("%s: 清单缺少词库文件地址", c.Source))
 			continue
 		}
-		vBytes, err := srv.store.fetchURL(dataURL, 15<<20)
+		vBytes, err := srv.store.fetchURL(dataURL, 15<<20, true)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s 词库下载失败: %v", c.Source, err))
 			continue

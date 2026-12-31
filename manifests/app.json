@@ -1,7 +1,50 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "minVersion": "2.0.0",
+  "forceUpdate": false,
+  "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "全面重构：移除抽人与排行榜，改为 Go 便携后端 + React 和纸墨印界面，支持 D 盘/运行分区持久化、错题本、词库增量更新、多音效包与离线日语语音。",
+  "notes": "修复路径字体反斜杠显示为 ¥，更新源改为完整 URL，新增仓库公告、更新日志、强制更新、Releases API 兜底、外链/ZIP 安全更新与防缓存重查。",
+  "changelog": [
+    {
+      "version": "2.1.0",
+      "date": "2026-12-31",
+      "items": [
+        "修复 UI 字体顺序导致的路径反斜杠显示为 ¥ 问题",
+        "更新源升级为完整 URL 并默认预填 Gitee / 自建 Gitea / GitHub",
+        "新增清单 + Releases Latest API 兜底、外链/ZIP 安全更新（跳过 data/）与防缓存重查",
+        "新增仓库公告、更新日志、强制更新弹窗与双通道静默更新"
+      ]
+    },
+    {
+      "version": "2.0.0",
+      "date": "2026-12-31",
+      "items": [
+        "Go 便携后端 + React 和纸墨印重构，数据落盘 <exeDir>/data/",
+        "移除花名册/抽人/排行，新增错题本、词库校订、双通道日语朗读与音效包扩展"
+      ]
+    }
+  ],
   "downloadUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
-  "sha256": ""
+  "sha256": "",
+  "downloads": [
+    {
+      "label": "Gitee 最新发行",
+      "source": "gitee",
+      "kind": "page",
+      "url": "https://gitee.com/coldestbow30654/goi-duel/releases"
+    },
+    {
+      "label": "自建 Gitea 发行",
+      "source": "gitea",
+      "kind": "page",
+      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases"
+    },
+    {
+      "label": "GitHub 全量发行",
+      "source": "github",
+      "kind": "page",
+      "url": "https://github.com/COLDESTBOW30654/goi-duel/releases"
+    }
+  ]
 }

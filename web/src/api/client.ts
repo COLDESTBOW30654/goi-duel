@@ -1,11 +1,16 @@
 import type {
+  AnnouncementItem,
   AppConfig,
   AppUpdateCheckResult,
   BackupInfo,
   BgmTrack,
+  BootstrapUpdatesResponse,
+  ChangelogEntry,
   ImportPreview,
   MistakeEntry,
+  ResolvedSourceURLs,
   SfxPack,
+  UpdateState,
   VersionInfo,
   VocabEntry,
   VocabMeta,
@@ -64,7 +69,43 @@ export const api = {
       { method: "POST" },
     ),
 
-  checkAppUpdate: () => reqJSON<AppUpdateCheckResult>("/api/update/check", { method: "POST" }),
+  getUpdateStatus: () =>
+    reqJSON<{ currentVersion: string; state: UpdateState; sources: ResolvedSourceURLs[] }>(
+      "/api/updates/status",
+    ),
+  bootstrapUpdates: () =>
+    reqJSON<BootstrapUpdatesResponse>("/api/updates/bootstrap", { method: "POST" }),
+  checkAppUpdate: () =>
+    reqJSON<{ result: AppUpdateCheckResult; state: UpdateState }>("/api/update/check", {
+      method: "POST",
+    }),
+  stageAppUpdate: (preferredUrl = "") =>
+    reqJSON<{ ok: boolean; message?: string; result: AppUpdateCheckResult; state: UpdateState }>(
+      "/api/update/stage",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferredUrl }),
+      },
+    ),
+  applyAppUpdate: () => reqJSON<{ ok: boolean }>("/api/update/apply", { method: "POST" }),
+  getAnnouncements: () =>
+    reqJSON<{ items: AnnouncementItem[]; updatedAt: string }>("/api/announcements"),
+  refreshAnnouncements: () =>
+    reqJSON<{ ok: boolean; source?: string; error?: string; items: AnnouncementItem[]; updatedAt: string }>(
+      "/api/announcements/refresh",
+      { method: "POST" },
+    ),
+  markAnnouncementsRead: (ids: string[]) =>
+    reqJSON<AppConfig>("/api/announcements/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }),
+  getChangelog: () =>
+    reqJSON<{ ok: boolean; source?: string; error?: string; entries: ChangelogEntry[] }>(
+      "/api/changelog",
+    ),
   checkVocabUpdate: () => reqJSON<VocabUpdateCheckResult>("/api/vocab/update/check", { method: "POST" }),
   applyVocabUpdate: (mode: "merge" | "replace") =>
     reqJSON<{ ok: boolean; source: string; preview: ImportPreview; meta: VocabMeta; words: VocabEntry[] }>(

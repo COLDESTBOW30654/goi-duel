@@ -1,0 +1,15 @@
+{
+  "updatedAt": "2026-12-31",
+  "items": [
+    {
+      "id": "ann-20261231-v21",
+      "title": "語彙対決 v2.1 更新",
+      "level": "info",
+      "pinned": false,
+      "date": "2026-12-31",
+      "content": "已支持从 Gitee、自建 Gitea 与 GitHub 拉取词库、公告、更新日志及发行版更新；安装包支持 .exe/.zip 直链校验更新与外部下载链接。",
+      "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+      "linkText": "查看发行版"
+    }
+  ]
+}

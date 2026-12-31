@@ -386,6 +386,37 @@ textarea {
   line-height: 1.6;
 }
 
+.mono-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.jp-text {
+  font-family: var(--font-jp);
+}
+
+.unread-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--shu);
+  flex-shrink: 0;
+}
+
+.ann-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 24px;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--ochre-tint);
+  color: var(--ink);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
 .flex-row {
   display: flex;
   align-items: center;

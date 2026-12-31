@@ -111,8 +111,8 @@ export function MistakeModal({
                     return (
                       <tr key={m.id}>
                         <td style={{ fontVariantNumeric: "tabular-nums" }}>#{m.id}</td>
-                        <td style={{ fontWeight: 800 }}>{w?.word || "(词条已删除)"}</td>
-                        <td>{w?.kana || "—"}</td>
+                        <td className="jp-text" style={{ fontWeight: 800 }}>{w?.word || "(词条已删除)"}</td>
+                        <td className="jp-text">{w?.kana || "—"}</td>
                         <td>{w?.pos || "—"}</td>
                         <td>{w?.zh || "—"}</td>
                         <td>

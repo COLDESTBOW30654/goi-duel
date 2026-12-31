@@ -1,13 +1,16 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -160,7 +163,7 @@ func TestMultiMirrorVocabUpdateAndSHA256(t *testing.T) {
 			})
 		case "/manifests/app.json":
 			_ = json.NewEncoder(w).Encode(AppManifest{
-				Version:     "2.1.0",
+				Version:     "2.2.0",
 				ReleaseDate: "2027-01-01",
 				Notes:       "test update",
 				DownloadURL: ts.URL + "/dl",
@@ -174,6 +177,8 @@ func TestMultiMirrorVocabUpdateAndSHA256(t *testing.T) {
 	s, _ := NewStore(filepath.Join(t.TempDir(), "data"))
 	cfg, _ := s.LoadConfig()
 	cfg.UpdateSource = "custom"
+	cfg.UpdateFallback = false
+	cfg.UseReleasesApiFallback = false
 	cfg.CustomVocabManifestUrl = ts.URL + "/manifests/vocab.json"
 	cfg.CustomAppManifestUrl = ts.URL + "/manifests/app.json"
 	_, _ = s.SaveConfig(cfg)
@@ -191,5 +196,133 @@ func TestMultiMirrorVocabUpdateAndSHA256(t *testing.T) {
 	srv.Handler().ServeHTTP(rec2, req2)
 	if !bytes.Contains(rec2.Body.Bytes(), []byte(`"hasUpdate":true`)) {
 		t.Fatalf("expected hasUpdate=true, got %s", rec2.Body.String())
+	}
+}
+
+func TestFullRepoURLParsingAndMigration(t *testing.T) {
+	p1, ok := parseRepoURL("gitee", "https://gitee.com/coldestbow30654/goi-duel.git/", "main")
+	if !ok || p1.RawURL("manifests/app.json") != "https://gitee.com/coldestbow30654/goi-duel/raw/main/manifests/app.json" {
+		t.Fatalf("unexpected gitee parse: %+v ok=%v", p1, ok)
+	}
+	p2, ok := parseRepoURL("gitea", "https://git.blym.top/COLDESTBOW30654/goi-duel", "main")
+	if !ok || p2.RawURL("manifests/vocab.json") != "https://git.blym.top/COLDESTBOW30654/goi-duel/raw/branch/main/manifests/vocab.json" {
+		t.Fatalf("unexpected gitea parse: %+v ok=%v", p2, ok)
+	}
+	if p2.ReleasesAPIURL() != "https://git.blym.top/api/v1/repos/COLDESTBOW30654/goi-duel/releases/latest" {
+		t.Fatalf("unexpected gitea release api: %s", p2.ReleasesAPIURL())
+	}
+	p3, ok := parseRepoURL("github", "COLDESTBOW30654/goi-duel", "main")
+	if !ok || p3.RawURL("CHANGELOG.md") != "https://raw.githubusercontent.com/COLDESTBOW30654/goi-duel/main/CHANGELOG.md" {
+		t.Fatalf("unexpected github shorthand parse: %+v ok=%v", p3, ok)
+	}
+
+	cfg := defaultConfig()
+	cfg.GiteeRepo = "coldestbow30654/goi-duel"
+	cfg.GiteaRepo = ""
+	normalizeConfig(&cfg)
+	if cfg.GiteeRepo != "https://gitee.com/coldestbow30654/goi-duel" || cfg.GiteaRepo != DefaultGiteaRepoURL {
+		t.Fatalf("migration failed: gitee=%q gitea=%q", cfg.GiteeRepo, cfg.GiteaRepo)
+	}
+}
+
+func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
+	// Build a valid test zip containing both 日语单词对战.exe and data/config.json.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	fExe, _ := zw.Create("goi-duel/日语单词对战.exe")
+	_, _ = fExe.Write([]byte("NEW_EXE_BINARY_V22"))
+	fData, _ := zw.Create("goi-duel/data/config.json")
+	_, _ = fData.Write([]byte(`{"overwrite":true}`))
+	fBat, _ := zw.Create("goi-duel/打开游戏.bat")
+	_, _ = fBat.Write([]byte("@echo off\r\n"))
+	_ = zw.Close()
+
+	zipBytes := buf.Bytes()
+	sum := sha256.Sum256(zipBytes)
+	zipSHA := hex.EncodeToString(sum[:])
+
+	remoteVer := "2.2.0"
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/release.zip"):
+			_, _ = w.Write(zipBytes)
+		case strings.HasPrefix(r.URL.Path, "/manifests/app.json"):
+			_ = json.NewEncoder(w).Encode(AppManifest{
+				Version:      remoteVer,
+				MinVersion:   remoteVer,
+				ForceUpdate:  true,
+				SilentUpdate: true,
+				DownloadURL:  ts.URL + "/release.zip",
+				SHA256:       zipSHA,
+			})
+		case strings.HasPrefix(r.URL.Path, "/manifests/announcements.json"):
+			_ = json.NewEncoder(w).Encode(AnnouncementsManifest{
+				UpdatedAt: "2026-12-31",
+				Items: []AnnouncementItem{
+					{ID: "a1", Title: "普通通知", Level: "info", Date: "2026-12-30"},
+					{ID: "a2", Title: "紧急通知", Level: "urgent", Pinned: true, Date: "2026-12-31"},
+				},
+			})
+		case strings.HasPrefix(r.URL.Path, "/CHANGELOG.md"):
+			_, _ = w.Write([]byte("## 2.2.0 (2027-01-02)\n- test item\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	dataDir := filepath.Join(t.TempDir(), "data")
+	s, _ := NewStore(dataDir)
+	cfg, _ := s.LoadConfig()
+	cfg.UpdateSource = "custom"
+	cfg.UpdateFallback = false
+	cfg.UseReleasesApiFallback = false
+	cfg.CustomAppManifestUrl = ts.URL + "/manifests/app.json"
+	cfg.CustomAnnouncementsUrl = ts.URL + "/manifests/announcements.json"
+	cfg.CustomChangelogUrl = ts.URL + "/CHANGELOG.md"
+	_, _ = s.SaveConfig(cfg)
+
+	// Check + stage v2.2.0 zip
+	res1 := s.CheckAppUpdate(cfg)
+	if !res1.OK || !res1.IsForced || res1.LatestVersion != "2.2.0" {
+		t.Fatalf("unexpected check res1: %+v", res1)
+	}
+	st, err := s.StageAppUpdate("2.2.0", res1.Downloads, "")
+	if err != nil {
+		t.Fatalf("StageAppUpdate zip failed: %v", err)
+	}
+	if st.StagedVersion != "2.2.0" || st.StagedKind != "zip" {
+		t.Fatalf("unexpected staged state: %+v", st)
+	}
+	// Ensure user's data/config.json was NOT overwritten.
+	rawCfg, _ := os.ReadFile(filepath.Join(dataDir, "config.json"))
+	if strings.Contains(string(rawCfg), `"overwrite":true`) {
+		t.Fatalf("zip extraction must never overwrite data/config.json")
+	}
+
+	// Refuse missing SHA256
+	if _, err := s.StageAppUpdate("2.2.0", []DownloadOption{{Label: "bad", Kind: "exe", URL: ts.URL + "/release.zip"}}, ""); err == nil {
+		t.Fatalf("expected missing sha256 rejection")
+	}
+
+	// Remote publishes v2.3.0 -> re-check must supersede staged v2.2.0!
+	remoteVer = "2.3.0"
+	res2 := s.CheckAppUpdate(cfg)
+	if !res2.Superseded || res2.LatestVersion != "2.3.0" {
+		t.Fatalf("expected supersede to 2.3.0, got %+v", res2)
+	}
+	if st2 := s.LoadUpdateState(); st2.StagedVersion != "" {
+		t.Fatalf("expected stale staged package cleared, got %+v", st2)
+	}
+
+	// Announcements & changelog
+	anns, _, _, err := s.RefreshAnnouncements(cfg)
+	if err != nil || len(anns) != 2 || anns[0].ID != "a2" {
+		t.Fatalf("unexpected announcements: %+v err=%v", anns, err)
+	}
+	cl, _, err := s.RefreshChangelog(cfg)
+	if err != nil || len(cl) != 1 || cl[0].Version != "2.2.0" {
+		t.Fatalf("unexpected changelog: %+v err=%v", cl, err)
 	}
 }

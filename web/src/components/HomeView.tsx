@@ -11,6 +11,7 @@ import type {
 import { computeRangeBounds, filterPoolWords } from "../game/questionGen";
 import {
   IconAlert,
+  IconBell,
   IconBook,
   IconChevronLeft,
   IconChevronRight,
@@ -28,10 +29,14 @@ interface HomeViewProps {
   vocab: VocabEntry[];
   mistakes: MistakeEntry[];
   version: VersionInfo | null;
+  unreadCount: number;
+  pinnedBanner: { id: string; title: string; content: string } | null;
   onUpdateCfg: (patch: Partial<AppConfig>) => void;
   onStart: () => void;
   onOpenMistakes: () => void;
   onOpenVocab: () => void;
+  onOpenAnnouncements: () => void;
+  onDismissBanner: (id: string) => void;
   onOpenSettings: () => void;
   onToggleFullscreen: () => void;
   onShutdown: () => void;
@@ -70,10 +75,14 @@ export function HomeView({
   vocab,
   mistakes,
   version,
+  unreadCount,
+  pinnedBanner,
   onUpdateCfg,
   onStart,
   onOpenMistakes,
   onOpenVocab,
+  onOpenAnnouncements,
+  onDismissBanner,
   onOpenSettings,
   onToggleFullscreen,
   onShutdown,
@@ -139,6 +148,11 @@ export function HomeView({
             <IconBook size={14} />
             词库管理
           </button>
+          <button className="btn sm" onClick={onOpenAnnouncements}>
+            <IconBell size={14} />
+            公告
+            {unreadCount > 0 && <span className="unread-dot" />}
+          </button>
           <button className="btn sm" onClick={onOpenSettings}>
             <IconSettings size={14} />
             设置
@@ -151,6 +165,22 @@ export function HomeView({
           </button>
         </div>
       </header>
+
+      {pinnedBanner && (
+        <div className="ann-banner">
+          <span className="chip ochre">公告</span>
+          <strong>{pinnedBanner.title}</strong>
+          <span className="muted-note" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {pinnedBanner.content}
+          </span>
+          <button className="btn sm subtle" onClick={onOpenAnnouncements}>
+            查看
+          </button>
+          <button className="btn sm subtle" onClick={() => onDismissBanner(pinnedBanner.id)}>
+            忽略
+          </button>
+        </div>
+      )}
 
       <main className="home-main">
         <section className="setup-sheet">
@@ -365,7 +395,7 @@ export function HomeView({
           词库版本：{version?.vocabVersion || "—"}（{version?.wordCount ?? vocab.length} 词） · 程序 v
           {version?.version || "2.0.0"}
         </span>
-        <span>数据目录：{version?.dataDir || "data/"}</span>
+        <span className="mono-path">数据目录：{version?.dataDir || "data/"}</span>
       </footer>
     </>
   );

@@ -123,8 +123,8 @@ export function ResultModal({
                   return (
                     <tr key={`${e.id}-${i}`}>
                       <td style={{ fontVariantNumeric: "tabular-nums" }}>#{e.id}</td>
-                      <td style={{ fontWeight: 800 }}>{e.word}</td>
-                      <td>{e.kana}</td>
+                      <td className="jp-text" style={{ fontWeight: 800 }}>{e.word}</td>
+                      <td className="jp-text">{e.kana}</td>
                       <td>{e.pos}</td>
                       <td>{e.zh}</td>
                       <td>

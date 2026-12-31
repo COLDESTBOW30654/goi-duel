@@ -26,11 +26,16 @@
   --ochre: #b67b1f;
   --ochre-tint: #f6eddc;
 
-  /* 字体 */
-  --font-sans: "Yu Gothic", "Meiryo", "Hiragino Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* 中文字体优先，避免日文字体把 ASCII 反斜杠 \ 渲染为 ¥ */
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  /* 日语题干、假名、词表日文列专用 */
+  --font-jp: "Yu Gothic", "Meiryo", "Hiragino Sans", "Noto Sans JP", "Microsoft YaHei", sans-serif;
+  /* 印章、标题、对阵字 */
   --font-serif: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "STSong", "SimSun", Georgia, serif;
+  /* 磁盘路径、URL 与哈希等宽字体 */
+  --font-mono: ui-monospace, "Cascadia Mono", "Consolas", "Courier New", monospace;
 
-  /* 阴影与圆角（硬边墨印风，无霓虹发光） */
+  /* 阴影与圆角 */
   --shadow-sm: 2px 2px 0 var(--ink);
   --shadow-md: 4px 4px 0 var(--ink);
   --shadow-lg: 6px 6px 0 var(--ink);

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api/client";
 import { audioEngine } from "./audio/engine";
+import { AnnouncementModal } from "./components/AnnouncementModal";
 import { ArenaView } from "./components/ArenaView";
+import { ForceUpdateModal } from "./components/ForceUpdateModal";
 import { HomeView } from "./components/HomeView";
 import { InkCelebration } from "./components/InkCelebration";
 import { MistakeModal } from "./components/MistakeModal";
@@ -11,10 +13,15 @@ import { VocabModal } from "./components/VocabModal";
 import { buildRound, computeRangeBounds } from "./game/questionGen";
 import { useBattle } from "./game/useBattle";
 import type {
+  AnnouncementItem,
   AppConfig,
+  AppUpdateCheckResult,
   BgmTrack,
+  ChangelogEntry,
   MistakeEntry,
+  ResolvedSourceURLs,
   SfxPack,
+  UpdateState,
   VersionInfo,
   VocabEntry,
   VocabMeta,
@@ -30,18 +37,27 @@ export function App() {
   const [version, setVersion] = useState<VersionInfo | null>(null);
   const [loadErr, setLoadErr] = useState("");
 
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [resolvedSources, setResolvedSources] = useState<ResolvedSourceURLs[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [annUpdatedAt, setAnnUpdatedAt] = useState("");
+  const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
+  const [forceBusy, setForceBusy] = useState(false);
+
   const [showMistakes, setShowMistakes] = useState(false);
   const [showVocab, setShowVocab] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAnnouncements, setShowAnnouncements] = useState(false);
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const bootStartedRef = useRef(false);
   const [currentBgmName, setCurrentBgmName] = useState("");
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(""), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(""), 2600);
   }, []);
 
   // Load initial state from backend
@@ -53,8 +69,9 @@ export function App() {
       api.listBgm(),
       api.listSfxPacks(),
       api.getVersion(),
+      api.getUpdateStatus(),
     ])
-      .then(([c, v, m, bgm, sfx, ver]) => {
+      .then(([c, v, m, bgm, sfx, ver, uStat]) => {
         setCfg(c);
         setVocab(v.words);
         setVocabMeta(v.meta);
@@ -62,6 +79,11 @@ export function App() {
         setBgmTracks(bgm);
         setSfxPacks(sfx);
         setVersion(ver);
+        setUpdateState(uStat.state);
+        setResolvedSources(uStat.sources || []);
+        setAnnouncements(uStat.state.announcements || []);
+        setAnnUpdatedAt(uStat.state.annUpdatedAt || "");
+        setChangelog(uStat.state.changelog || []);
         audioEngine.setBgmTracks(bgm, c.bgmEnabled);
         setCurrentBgmName(bgm[0]?.name || "");
       })
@@ -69,6 +91,49 @@ export function App() {
         setLoadErr(e instanceof Error ? e.message : "无法连接到本地服务");
       });
   }, []);
+
+  // Async background update & announcement check (never blocks home render)
+  useEffect(() => {
+    if (!cfg || bootStartedRef.current) return;
+    bootStartedRef.current = true;
+    if (!cfg.autoCheckUpdates) return;
+
+    api
+      .bootstrapUpdates()
+      .then((res) => {
+        setUpdateState(res.state);
+        if (res.sources) setResolvedSources(res.sources);
+        if (res.announcements) setAnnouncements(res.announcements);
+        else if (res.state.announcements) setAnnouncements(res.state.announcements);
+        if (res.annUpdatedAt) setAnnUpdatedAt(res.annUpdatedAt);
+        if (res.state.changelog) setChangelog(res.state.changelog);
+
+        if (res.vocabUpdated && res.words && res.meta) {
+          setVocab(res.words);
+          setVocabMeta(res.meta);
+          setVersion((v) =>
+            v ? { ...v, vocabVersion: res.meta!.vocabVersion, wordCount: res.meta!.wordCount } : v,
+          );
+          showToast(`已静默更新词库至 ${res.vocabVersion}`);
+        } else if (res.appCheck?.superseded) {
+          showToast(`发现更新版本 v${res.appCheck.latestVersion}，已清除旧暂存`);
+        } else if (res.state.stagedVersion && !res.appCheck?.isForced) {
+          showToast(`新版本 v${res.state.stagedVersion} 已暂存，可在设置中重启更新`);
+        }
+
+        const list = res.announcements || res.state.announcements || [];
+        const readSet = new Set(cfg.readAnnouncementIds || []);
+        const hasUrgentUnread = list.some(
+          (a) => !readSet.has(a.id) && (a.level === "urgent" || a.level === "important"),
+        );
+        if (hasUrgentUnread) {
+          setShowAnnouncements(true);
+        }
+      })
+      .catch(() => {
+        // Offline classroom: ignore bootstrap errors silently.
+      });
+  }, [cfg, showToast]);
 
   // Sync audio engine when settings change
   useEffect(() => {
@@ -78,17 +143,20 @@ export function App() {
     audioEngine.syncSfxSettings(cfg.sfxEnabled, cfg.sfxVolume, pack);
   }, [cfg, sfxPacks]);
 
-  // Close open modals with Escape
+  const isForcedUpdate = !!updateState?.forcedVersion || !!updateState?.lastAppCheck?.isForced;
+
+  // Close open modals with Escape (never closes forced update modal)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (showMistakes) setShowMistakes(false);
       else if (showVocab) setShowVocab(false);
       else if (showSettings) setShowSettings(false);
+      else if (showAnnouncements) setShowAnnouncements(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showMistakes, showVocab, showSettings]);
+  }, [showAnnouncements, showMistakes, showSettings, showVocab]);
 
   // Unlock BGM on first gesture
   useEffect(() => {
@@ -108,9 +176,18 @@ export function App() {
       setCfg(next);
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
       const flush = () => {
-        api.saveConfig(next).catch((e) => {
-          showToast(e instanceof Error ? e.message : "配置保存失败");
-        });
+        api
+          .saveConfig(next)
+          .then((saved) => {
+            setCfg(saved);
+            api
+              .getUpdateStatus()
+              .then((st) => setResolvedSources(st.sources || []))
+              .catch(() => {});
+          })
+          .catch((e) => {
+            showToast(e instanceof Error ? e.message : "配置保存失败");
+          });
       };
       if (immediate) flush();
       else saveTimerRef.current = window.setTimeout(flush, 180);
@@ -150,6 +227,7 @@ export function App() {
       setShowMistakes(false);
       setShowVocab(false);
       setShowSettings(false);
+      setShowAnnouncements(false);
       battle.startRound(built.questions, label);
     },
     [battle, cfg, mistakes, persistCfg, showToast, vocab],
@@ -164,10 +242,10 @@ export function App() {
   };
 
   const handleShutdown = async () => {
-    if (!window.confirm("确定退出日语单词对战程序吗？所有数据已自动保存至 data/ 目录。")) return;
+    if (!window.confirm("确定退出日语单词对战程序吗？")) return;
     try {
       await api.shutdown();
-      showToast("程序正在关闭，可直接关闭此窗口");
+      showToast("程序正在关闭");
       window.setTimeout(() => window.close(), 300);
     } catch {
       window.close();
@@ -181,6 +259,75 @@ export function App() {
       v ? { ...v, vocabVersion: meta.vocabVersion, wordCount: meta.wordCount } : v,
     );
   };
+
+  const handleRefreshAnnouncements = async () => {
+    try {
+      const [annRes, clRes] = await Promise.all([api.refreshAnnouncements(), api.getChangelog()]);
+      setAnnouncements(annRes.items || []);
+      setAnnUpdatedAt(annRes.updatedAt || "");
+      if (clRes.entries) setChangelog(clRes.entries);
+      if (!annRes.ok) showToast(annRes.error || "公告拉取失败");
+      else showToast(`已刷新公告（${annRes.source}）`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "刷新失败");
+    }
+  };
+
+  const handleMarkAnnouncementsRead = async (ids: string[]) => {
+    try {
+      const saved = await api.markAnnouncementsRead(ids);
+      setCfg(saved);
+    } catch {
+      showToast("保存已读状态失败");
+    }
+  };
+
+  const handleForceRecheck = async () => {
+    setForceBusy(true);
+    try {
+      const resp = await api.checkAppUpdate();
+      setUpdateState(resp.state);
+      if (!resp.result.ok) showToast(resp.result.error || "检查失败");
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "检查失败");
+    } finally {
+      setForceBusy(false);
+    }
+  };
+
+  const handleForceStage = async (preferredUrl = "") => {
+    setForceBusy(true);
+    try {
+      const resp = await api.stageAppUpdate(preferredUrl);
+      setUpdateState(resp.state);
+      if (resp.state.stagedVersion) showToast(`v${resp.state.stagedVersion} 已校验暂存`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "下载失败");
+    } finally {
+      setForceBusy(false);
+    }
+  };
+
+  const handleForceApply = async () => {
+    setForceBusy(true);
+    try {
+      await api.applyAppUpdate();
+      showToast("正在重启应用更新…");
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "重启更新失败");
+      setForceBusy(false);
+    }
+  };
+
+  const readSet = useMemo(() => new Set(cfg?.readAnnouncementIds || []), [cfg?.readAnnouncementIds]);
+  const unreadCount = useMemo(
+    () => announcements.filter((a) => !readSet.has(a.id)).length,
+    [announcements, readSet],
+  );
+  const pinnedBanner = useMemo(() => {
+    const item = announcements.find((a) => !readSet.has(a.id) && a.pinned && a.level === "info");
+    return item ? { id: item.id, title: item.title, content: item.content } : null;
+  }, [announcements, readSet]);
 
   if (loadErr) {
     return (
@@ -212,11 +359,19 @@ export function App() {
           cfg={cfg}
           vocab={vocab}
           mistakes={mistakes}
-          version={version ? { ...version, vocabVersion: vocabMeta?.vocabVersion || version.vocabVersion } : null}
+          version={
+            version
+              ? { ...version, vocabVersion: vocabMeta?.vocabVersion || version.vocabVersion }
+              : null
+          }
+          unreadCount={unreadCount}
+          pinnedBanner={pinnedBanner}
           onUpdateCfg={updateCfg}
           onStart={() => startBattle()}
           onOpenMistakes={() => setShowMistakes(true)}
           onOpenVocab={() => setShowVocab(true)}
+          onOpenAnnouncements={() => setShowAnnouncements(true)}
+          onDismissBanner={(id) => void handleMarkAnnouncementsRead([id])}
           onOpenSettings={() => setShowSettings(true)}
           onToggleFullscreen={toggleFullscreen}
           onShutdown={handleShutdown}
@@ -295,6 +450,18 @@ export function App() {
         />
       )}
 
+      {showAnnouncements && (
+        <AnnouncementModal
+          announcements={announcements}
+          annUpdatedAt={annUpdatedAt}
+          readIds={cfg.readAnnouncementIds || []}
+          changelog={changelog}
+          onRefresh={() => void handleRefreshAnnouncements()}
+          onMarkRead={(ids) => void handleMarkAnnouncementsRead(ids)}
+          onClose={() => setShowAnnouncements(false)}
+        />
+      )}
+
       {showSettings && (
         <SettingsModal
           cfg={cfg}
@@ -302,6 +469,9 @@ export function App() {
           currentBgmName={currentBgmName || audioEngine.getCurrentBgmTrack()?.name || ""}
           sfxPacks={sfxPacks}
           version={version}
+          updateState={updateState}
+          resolvedSources={resolvedSources}
+          onUpdateStateChange={setUpdateState}
           onUpdateCfg={updateCfg}
           onBgmTracksChange={(tracks) => {
             setBgmTracks(tracks);
@@ -321,6 +491,19 @@ export function App() {
           }}
           onToast={showToast}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {isForcedUpdate && updateState && (
+        <ForceUpdateModal
+          currentVersion={version?.version || "2.1.0"}
+          state={updateState}
+          result={(updateState.lastAppCheck as AppUpdateCheckResult) || null}
+          busy={forceBusy}
+          onRecheck={() => void handleForceRecheck()}
+          onStage={(url) => void handleForceStage(url)}
+          onApply={() => void handleForceApply()}
+          onShutdown={() => void handleShutdown()}
         />
       )}
 
