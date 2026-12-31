@@ -1,2 +1,7 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$dir = [System.IO.Path]::GetDirectoryName('%~f0'); $exe = Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File | Select-Object -First 1; if ($exe) { Start-Process -FilePath $exe.FullName -WorkingDirectory $dir } else { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Executable not found in folder.', 'goi-duel') }"
+for %%F in ("%~dp0*.exe") do (
+  start "" /D "%~dp0" "%%~fF"
+  exit /b 0
+)
+echo Executable not found in folder.
+pause
