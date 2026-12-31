@@ -654,6 +654,7 @@ func (srv *Server) handleServeWordAudio(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("Content-Type", serveAudioContentType(filepath.Ext(full)))
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, full)
 }
 
@@ -743,5 +744,6 @@ func (srv *Server) handleServeSfxFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", serveAudioContentType(filepath.Ext(full)))
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, full)
 }

@@ -150,6 +150,10 @@ export class AudioEngine {
     return this.getCurrentBgmTrack();
   }
 
+  public clearSfxCache() {
+    this.sfxCache.clear();
+  }
+
   public syncSfxSettings(enabled: boolean, vol: number, pack: SfxPack | null) {
     this.sfxEnabled = enabled;
     this.sfxVol = Math.max(0, Math.min(1, vol));

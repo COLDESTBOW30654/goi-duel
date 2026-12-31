@@ -268,7 +268,7 @@ func NewStore(dataDir string) (*Store, error) {
 	cfgPath := filepath.Join(dataDir, "config.json")
 	if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
 		cfg := defaultConfig()
-		if _, err := os.Stat(filepath.Join(dataDir, "sfx", "hok", "combo1.m4a")); err == nil {
+		if _, ok := s.FindSfxFile("hok", "combo1"); ok {
 			cfg.ActiveSfxPack = "hok"
 		}
 		_ = writeJSONAtomic(cfgPath, cfg)

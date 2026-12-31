@@ -44,7 +44,7 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(""), 2400);
   }, []);
 
-  // Load initial state from Go backend (data/ on D:/USB — zero localStorage!)
+  // Load initial state from backend
   useEffect(() => {
     Promise.all([
       api.getConfig(),
@@ -77,6 +77,18 @@ export function App() {
     const pack = sfxPacks.find((p) => p.id === cfg.activeSfxPack) || sfxPacks[0] || null;
     audioEngine.syncSfxSettings(cfg.sfxEnabled, cfg.sfxVolume, pack);
   }, [cfg, sfxPacks]);
+
+  // Close open modals with Escape
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showMistakes) setShowMistakes(false);
+      else if (showVocab) setShowVocab(false);
+      else if (showSettings) setShowSettings(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showMistakes, showVocab, showSettings]);
 
   // Unlock BGM on first gesture
   useEffect(() => {
@@ -303,7 +315,10 @@ export function App() {
               showToast(`已切换：${t.name}`);
             }
           }}
-          onSfxPacksChange={setSfxPacks}
+          onSfxPacksChange={(packs) => {
+            audioEngine.clearSfxCache();
+            setSfxPacks(packs);
+          }}
           onToast={showToast}
           onClose={() => setShowSettings(false)}
         />

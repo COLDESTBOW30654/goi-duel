@@ -42,6 +42,10 @@ export function useBattle({ cfg, onMistake }: UseBattleOptions) {
 
   const phaseRef = useRef<BattlePhase>("idle");
   phaseRef.current = phase;
+  const indexRef = useRef<number>(0);
+  indexRef.current = index;
+  const deckRef = useRef<QuizQuestion[]>([]);
+  deckRef.current = deck;
   const pausedFromRef = useRef<"playing" | "revealing">("playing");
   const nextTimerRef = useRef<number | null>(null);
   const cdTimersRef = useRef<[number | null, number | null]>([null, null]);
@@ -102,24 +106,25 @@ export function useBattle({ cfg, onMistake }: UseBattleOptions) {
     setCorrectReveal(null);
     setWinFlashSide(null);
 
-    setIndex((prev) => {
-      const next = prev + 1;
-      if (next >= deck.length) {
-        finishRound();
-        return prev;
-      }
-      setPhase("playing");
-      setTimeLeft(cfg?.timeLimit || 0);
-      speakCurrent(deck[next]);
-      return next;
-    });
-  }, [cfg?.timeLimit, clearTimers, deck, finishRound, speakCurrent]);
+    const next = indexRef.current + 1;
+    if (next >= deckRef.current.length) {
+      finishRound();
+      return;
+    }
+    indexRef.current = next;
+    setIndex(next);
+    setPhase("playing");
+    setTimeLeft(cfg?.timeLimit || 0);
+    speakCurrent(deckRef.current[next]);
+  }, [cfg?.timeLimit, clearTimers, finishRound, speakCurrent]);
 
   const startRound = useCallback(
     (questions: QuizQuestion[], label: string) => {
       clearTimers();
       audioEngine.stopSpeak();
       mistakeRecordedForQ.current.clear();
+      deckRef.current = questions;
+      indexRef.current = 0;
       setDeck(questions);
       setRoundLabel(label);
       setIndex(0);
