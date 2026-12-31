@@ -2,6 +2,16 @@
   "updatedAt": "2026-12-31",
   "items": [
     {
+      "id": "ann-20261231-v223",
+      "title": "語彙対決 v2.2.3 发布",
+      "level": "info",
+      "pinned": false,
+      "date": "2026-12-31",
+      "content": "修复 Windows 更新脚本启动标志冲突导致重启更新失败的问题，启动器 打开游戏.bat 改为零 PowerShell 依赖写法，并补齐三端直链更新。",
+      "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+      "linkText": "查看发行版"
+    },
+    {
       "id": "ann-20261231-v222",
       "title": "語彙対決 v2.2.2 发布",
       "level": "info",

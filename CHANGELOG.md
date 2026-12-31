@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.3 (2026-12-31)
+- 修复 Windows 更新脚本启动标志冲突（移除 `DETACHED_PROCESS`，仅保留 `CREATE_NO_WINDOW`），解决 `powershell.exe` 静默退出导致重启更新失败的问题
+- 简化启动器 `打开游戏.bat` 为纯 ASCII `for %%F` 通配符写法（零 PowerShell 依赖）
+- 补齐 `GitHub 直链更新 (ZIP)` 至 `manifests/app.json`（三端直链齐备）
+
 ## 2.2.2 (2026-12-31)
 - 启动器 `打开游戏.bat` 重写为纯 ASCII CRLF（隐藏 `powershell.exe` 启动），消除 `cmd.exe` 中文路径/LF 编码隐患
 - 运行时透传 `update/apply_error.log`，支持在更新胶囊查看并一键关闭清除
