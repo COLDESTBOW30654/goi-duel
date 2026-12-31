@@ -314,8 +314,7 @@
 }
 
 .start-btn:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 1px 1px 0 var(--ink), inset 2px 2px 0 rgba(0, 0, 0, 0.18);
 }
 
 .start-btn:disabled {

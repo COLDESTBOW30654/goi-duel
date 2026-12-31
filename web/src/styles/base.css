@@ -68,8 +68,7 @@ textarea {
 }
 
 .btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--ink);
+  box-shadow: 0 0 0 var(--ink), inset 2px 2px 0 rgba(28, 31, 36, 0.14);
 }
 
 .btn:disabled {
