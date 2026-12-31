@@ -327,6 +327,40 @@ func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
 	}
 }
 
+func TestFetchLatestReleaseSkipsSourceArchives(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v2.2.0",
+			"html_url": "https://example.com/releases/tag/v2.2.0",
+			"assets": []map[string]any{
+				{"name": "goi-duel-2.2.0-win-x64.zip", "browser_download_url": "https://example.com/releases/download/v2.2.0/goi-duel-2.2.0-win-x64.zip"},
+				{"name": "v2.2.0.zip", "browser_download_url": "https://example.com/archive/refs/tags/v2.2.0.zip"},
+				{"name": "v2.2.0.tar.gz", "browser_download_url": "https://example.com/archive/refs/tags/v2.2.0.tar.gz"},
+			},
+		})
+	}))
+	defer ts.Close()
+
+	s, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	cfg := defaultConfig()
+	_, opts, err := s.fetchLatestReleaseAPI(cfg, ResolvedSourceURLs{Source: "gitee", ReleasesAPI: ts.URL})
+	if err != nil {
+		t.Fatalf("fetchLatestReleaseAPI: %v", err)
+	}
+	var zipCount int
+	for _, o := range opts {
+		if o.Kind == "zip" {
+			zipCount++
+			if !strings.Contains(o.URL, "goi-duel-2.2.0-win-x64.zip") {
+				t.Fatalf("unexpected zip option: %+v", o)
+			}
+		}
+	}
+	if zipCount != 1 {
+		t.Fatalf("expected exactly 1 zip asset (source archive skipped), got %d: %+v", zipCount, opts)
+	}
+}
+
 func TestConfigMigrationAndVocabSilentGuard(t *testing.T) {
 	// Old config without configVersion should enable SilentVocabUpdate once.
 	old := Config{SilentVocabUpdate: false, ConfigVersion: 0}

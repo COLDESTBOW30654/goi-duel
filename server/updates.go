@@ -621,6 +621,11 @@ func (s *Store) fetchLatestReleaseAPI(cfg Config, src ResolvedSourceURLs) (*rele
 	}
 	var opts []DownloadOption
 	for _, a := range rel.Assets {
+		// Skip auto-generated source code archives (e.g. Gitee returns /archive/refs/tags/vX.Y.Z.zip in assets).
+		lowerURL := strings.ToLower(a.BrowserDownloadURL)
+		if strings.Contains(lowerURL, "/archive/") {
+			continue
+		}
 		kind := inferDownloadKind(a.Name, "")
 		if kind == "exe" || kind == "zip" {
 			sha := ""
