@@ -175,7 +175,7 @@ export function SettingsModal({
               背景音乐
             </button>
             <button className={`tab-btn ${tab === "sfx" ? "active" : ""}`} onClick={() => setTab("sfx")}>
-              音效包（含迷你世界槽位）
+              音效包
             </button>
             <button className={`tab-btn ${tab === "update" ? "active" : ""}`} onClick={() => setTab("update")}>
               更新源（Gitee / Gitea / GitHub）
@@ -336,7 +336,7 @@ export function SettingsModal({
                     {bgmTracks.length === 0 && (
                       <tr>
                         <td colSpan={4} className="muted-note" style={{ textAlign: "center", padding: "18px 0" }}>
-                          当前未内置版权背景音乐，点击右上角「导入本地音乐」上传自有或已获授权的音频文件即可循环播放。
+                          暂无背景音乐
                         </td>
                       </tr>
                     )}
@@ -393,12 +393,6 @@ export function SettingsModal({
                       </button>
                     )}
                   </div>
-
-                  {activePack.id === "miniworld" && (
-                    <div className="chip ochre" style={{ marginBottom: 10, whiteSpace: "normal", lineHeight: 1.5 }}>
-                      提示：将从爱给网 / B 站 / Steam 创意工坊获取的《迷你世界》击杀音效（MP3/WAV/M4A/OGG）上传到下方槽位即可，会自动保存在 data/sfx/miniworld/ 中；未上传的槽位回退和风清韵合成音。
-                    </div>
-                  )}
 
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
                     {activePack.slots.map((s) => (
@@ -625,9 +619,9 @@ export function SettingsModal({
                 </div>
               )}
 
-              <p className="muted-note" style={{ margin: 0 }}>
-                安全说明：程序更新仅比对版本并打开下载页面，不会静默下载或执行外部二进制文件；词库在线拉取请前往「词库管理 → 离线导入 / 在线拉取更新」，支持 SHA256 校验、自动备份与一键回滚。
-              </p>
+              <div className="muted-note" style={{ margin: 0 }}>
+                {version?.dataDir || "data/"}
+              </div>
             </div>
           )}
         </div>

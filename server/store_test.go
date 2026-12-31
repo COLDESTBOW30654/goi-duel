@@ -116,8 +116,8 @@ func TestMistakesAndSfxAndTraversal(t *testing.T) {
 	if p, ok := s.FindSfxFile("custom1", "combo1"); !ok || filepath.Ext(p) != ".mp3" {
 		t.Fatalf("FindSfxFile failed: %s %v", p, ok)
 	}
-	if err := s.DeleteSfxPack("miniworld"); err == nil {
-		t.Fatalf("miniworld reserved slot should not be deletable")
+	if err := s.DeleteSfxPack("wa_synth"); err == nil {
+		t.Fatalf("wa_synth built-in pack should not be deletable")
 	}
 	if err := s.DeleteSfxPack("custom1"); err != nil {
 		t.Fatalf("DeleteSfxPack custom1: %v", err)

@@ -177,7 +177,7 @@ export function HomeView({
           <div className="setup-body">
             {/* 学习进度推进 */}
             <div className="setup-section">
-              <div className="section-label">学习进度推进（自动保存至运行分区 data/）</div>
+              <div className="section-label">学习进度推进</div>
               <div className="progress-strip">
                 <button className="btn sm" onClick={() => shiftGroup(-1)} disabled={curStart <= 1}>
                   <IconChevronLeft size={14} />
@@ -365,7 +365,7 @@ export function HomeView({
           词库版本：{version?.vocabVersion || "—"}（{version?.wordCount ?? vocab.length} 词） · 程序 v
           {version?.version || "2.0.0"}
         </span>
-        <span>数据存储目录：{version?.dataDir || "data/"}（重启 C 盘不丢失）</span>
+        <span>数据目录：{version?.dataDir || "data/"}</span>
       </footer>
     </>
   );

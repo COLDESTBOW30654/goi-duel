@@ -248,7 +248,7 @@ func NewStore(dataDir string) (*Store, error) {
 		"backups",
 		filepath.Join("audio", "bgm"),
 		filepath.Join("audio", "words"),
-		filepath.Join("sfx", "miniworld"),
+		"sfx",
 	} {
 		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o755); err != nil {
 			return nil, fmt.Errorf("create data subdir %q: %w", sub, err)
@@ -265,20 +265,13 @@ func NewStore(dataDir string) (*Store, error) {
 	}
 	s.defaultVocab = vocab
 
-	// Ensure pre-wired Mini World custom slot metadata exists.
-	mwMeta := filepath.Join(dataDir, "sfx", "miniworld", "meta.json")
-	if _, err := os.Stat(mwMeta); errors.Is(err, os.ErrNotExist) {
-		_ = writeJSONAtomic(mwMeta, customPackMeta{
-			ID:          "miniworld",
-			Name:        "迷你世界风（自定义槽位）",
-			Description: "已预留 10 个音效槽位，可导入 MP3 / WAV / M4A / OGG，未导入槽位自动回退和风清韵合成音。",
-		})
-	}
-
-	// Ensure config exists on disk so D:/USB holds defaults explicitly.
 	cfgPath := filepath.Join(dataDir, "config.json")
 	if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
-		_ = writeJSONAtomic(cfgPath, defaultConfig())
+		cfg := defaultConfig()
+		if _, err := os.Stat(filepath.Join(dataDir, "sfx", "hok", "combo1.m4a")); err == nil {
+			cfg.ActiveSfxPack = "hok"
+		}
+		_ = writeJSONAtomic(cfgPath, cfg)
 	}
 
 	return s, nil
@@ -911,20 +904,27 @@ func (s *Store) ClearMistakes() error {
 
 func (s *Store) ListBgm() ([]BgmTrack, error) {
 	tracks := []BgmTrack{}
-	for _, bi := range []struct {
-		file string
-		name string
-	}{
-		{"bgm_gurenge.m4a", "红莲华（纯音乐·无人声）"},
-		{"bgm_classic.mp3", "内置经典背景音乐"},
-	} {
-		if info, err := fs.Stat(embeddedAssets, "embedded/audio/bgm/"+bi.file); err == nil {
+	if embEntries, err := fs.ReadDir(embeddedAssets, "embedded/audio/bgm"); err == nil {
+		for _, e := range embEntries {
+			if e.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if !validAudioEx[ext] {
+				continue
+			}
+			info, _ := e.Info()
+			var sz int64
+			if info != nil {
+				sz = info.Size()
+			}
+			stem := strings.TrimSuffix(e.Name(), ext)
 			tracks = append(tracks, BgmTrack{
-				ID:      "builtin:" + bi.file,
-				Name:    bi.name,
-				URL:     "/api/audio/bgm/file/builtin:" + bi.file,
+				ID:      "builtin:" + e.Name(),
+				Name:    stem,
+				URL:     "/api/audio/bgm/file/builtin:" + urlEscapeSegment(e.Name()),
 				Builtin: true,
-				Size:    info.Size(),
+				Size:    sz,
 			})
 		}
 	}
@@ -1062,8 +1062,8 @@ func (s *Store) ListSfxPacks() ([]SfxPack, error) {
 	packs := []SfxPack{
 		{
 			ID:          "wa_synth",
-			Name:        "和风清韵（内置合成）",
-			Description: "纯 Web Audio 实时合成的太鼓、木鱼、风铃与铜锣音效，无版权顾虑、零文件体积。",
+			Name:        "和风清韵（合成）",
+			Description: "Web Audio 实时合成太鼓、风铃与铜锣音效",
 			Kind:        "builtin_synth",
 			Editable:    false,
 			Deletable:   false,
@@ -1071,7 +1071,6 @@ func (s *Store) ListSfxPacks() ([]SfxPack, error) {
 		},
 	}
 
-	// Only expose embedded "hok" pack if those optional files are present in embeddedAssets.
 	hasEmbeddedHok := false
 	hokSlots := make([]SfxSlotInfo, 0, len(sfxSlotOrder))
 	for _, sl := range sfxSlotOrder {
@@ -1090,8 +1089,8 @@ func (s *Store) ListSfxPacks() ([]SfxPack, error) {
 	if hasEmbeddedHok {
 		packs = append(packs, SfxPack{
 			ID:          "hok",
-			Name:        "王者原声（内嵌）",
-			Description: "可选内嵌击杀原声，答对/答错/开场/结算使用轻量和风合成音。",
+			Name:        "王者原声",
+			Description: "连击击杀播报音效",
 			Kind:        "builtin_audio",
 			Editable:    false,
 			Deletable:   false,
@@ -1141,7 +1140,7 @@ func (s *Store) ListSfxPacks() ([]SfxPack, error) {
 				Description: meta.Description,
 				Kind:        "custom",
 				Editable:    true,
-				Deletable:   pid != "miniworld",
+				Deletable:   true,
 				Slots:       slots,
 			})
 		}
@@ -1238,8 +1237,8 @@ func (s *Store) DeleteSfxSlot(packID, slot string) error {
 }
 
 func (s *Store) DeleteSfxPack(packID string) error {
-	if !validIDRe.MatchString(packID) || packID == "wa_synth" || packID == "miniworld" {
-		return errors.New("内置/预留音效包不可删除")
+	if !validIDRe.MatchString(packID) || packID == "wa_synth" {
+		return errors.New("内置音效包不可删除")
 	}
 	return os.RemoveAll(filepath.Join(s.dataDir, "sfx", packID))
 }

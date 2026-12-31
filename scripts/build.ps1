@@ -34,7 +34,7 @@ Copy-Item -Recurse -Force "web\dist\*" "server\embedded\web\"
 
 # 4. Build Go portable executable
 Write-Host "==> Building portable Go executable..." -ForegroundColor Cyan
-New-Item -ItemType Directory -Force -Path "dist\data\audio\bgm","dist\data\audio\words","dist\data\sfx\miniworld","dist\data\backups" | Out-Null
+New-Item -ItemType Directory -Force -Path "dist\data\audio\bgm","dist\data\audio\words","dist\data\sfx","dist\data\backups" | Out-Null
 Push-Location server
 go test ./...
 if ($LASTEXITCODE -ne 0) { throw "go test failed" }
@@ -51,20 +51,17 @@ if (Test-Path "scripts\launcher\使用说明.txt") {
     Copy-Item -Force "scripts\launcher\使用说明.txt" "dist\使用说明.txt"
 }
 
-# 5b. Copy optional local-only audio from private_assets/ into dist/data/ (never embedded in git)
 if (Test-Path "private_assets\audio\bgm\*") {
     Copy-Item -Force "private_assets\audio\bgm\*" "dist\data\audio\bgm\"
 }
 if (Test-Path "private_assets\audio\sfx\hok\*") {
     New-Item -ItemType Directory -Force -Path "dist\data\sfx\hok" | Out-Null
     Copy-Item -Force "private_assets\audio\sfx\hok\*" "dist\data\sfx\hok\"
-    if (-not (Test-Path "dist\data\sfx\hok\meta.json")) {
-        @{
-            id = "hok"
-            name = "本地原声（private_assets）"
-            description = "来自本机 private_assets/ 的可选音效，未提交至开源仓库。"
-        } | ConvertTo-Json | Set-Content -Path "dist\data\sfx\hok\meta.json" -Encoding UTF8
-    }
+    @{
+        id = "hok"
+        name = "王者原声"
+        description = "连击击杀播报音效"
+    } | ConvertTo-Json | Set-Content -Path "dist\data\sfx\hok\meta.json" -Encoding UTF8
 }
 
 # 6. Optional TTS generation

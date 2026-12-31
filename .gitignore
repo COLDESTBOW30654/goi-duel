@@ -1,4 +1,4 @@
-# 运行与构建产物（不要提交个人数据与临时文件）
+# 运行与构建产物
 dist/
 web/node_modules/
 web/dist/
@@ -10,10 +10,11 @@ server/embedded/web/
 .DS_Store
 Thumbs.db
 
-# 涉及第三方版权的本地音频与旧单文件备份（仅本机保留，不推送开源仓库）
+# 本地私有音频与旧文件
 private_assets/
 legacy/
 server/embedded/audio/bgm/*
 !server/embedded/audio/bgm/.gitkeep
+!server/embedded/audio/bgm/2_23_AM_2.mp3
 server/embedded/audio/sfx/hok/*
 !server/embedded/audio/sfx/hok/.gitkeep

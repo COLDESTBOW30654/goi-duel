@@ -66,9 +66,7 @@ export function MistakeModal({
 
         <div className="modal-body">
           <div className="flex-row" style={{ marginBottom: 12 }}>
-            <span className="muted-note">
-              保存位置：data/mistakes.json（重启 C 盘不丢失，答错或超时自动累计）
-            </span>
+            <span className="muted-note">data/mistakes.json</span>
             <div className="spacer" />
             <button className="btn sm" onClick={exportCsv} disabled={mistakes.length === 0}>
               <IconDownload size={14} />
