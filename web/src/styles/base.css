@@ -417,6 +417,59 @@ textarea {
   flex-shrink: 0;
 }
 
+.goi-update-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 34px;
+  z-index: 320;
+  min-width: 220px;
+  max-width: min(380px, 90vw);
+  padding: 10px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  box-shadow: var(--shadow-md);
+}
+
+.goi-update-pill.is-ready {
+  border-color: var(--take);
+  background: var(--take-tint);
+}
+
+.goi-update-pill.is-error {
+  border-color: var(--shu);
+  background: var(--shu-tint);
+}
+
+.goi-progress-track {
+  width: 100%;
+  height: 6px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--washi-deep);
+  overflow: hidden;
+}
+
+.goi-progress-fill {
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.2s ease;
+}
+
+.goi-progress-fill.indeterminate {
+  width: 40%;
+  animation: goiIndeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes goiIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
 .flex-row {
   display: flex;
   align-items: center;

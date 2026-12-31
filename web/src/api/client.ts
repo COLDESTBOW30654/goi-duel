@@ -10,6 +10,7 @@ import type {
   MistakeEntry,
   ResolvedSourceURLs,
   SfxPack,
+  UpdateProgress,
   UpdateState,
   VersionInfo,
   VocabEntry,
@@ -28,7 +29,12 @@ async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getHealth: () =>
+    reqJSON<{ ok: boolean; appVersion: string; vocabVersion: string; dataDir: string }>(
+      "/api/health",
+    ),
   getVersion: () => reqJSON<VersionInfo>("/api/version"),
+  getUpdateProgress: () => reqJSON<UpdateProgress>("/api/updates/progress"),
   shutdown: () => reqJSON<{ ok: boolean }>("/api/shutdown", { method: "POST" }),
 
   getConfig: () => reqJSON<AppConfig>("/api/config"),

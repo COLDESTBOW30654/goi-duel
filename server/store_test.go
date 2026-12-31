@@ -163,7 +163,7 @@ func TestMultiMirrorVocabUpdateAndSHA256(t *testing.T) {
 			})
 		case "/manifests/app.json":
 			_ = json.NewEncoder(w).Encode(AppManifest{
-				Version:     "2.2.0",
+				Version:     "2.3.0",
 				ReleaseDate: "2027-01-01",
 				Notes:       "test update",
 				DownloadURL: ts.URL + "/dl",
@@ -241,7 +241,7 @@ func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
 	sum := sha256.Sum256(zipBytes)
 	zipSHA := hex.EncodeToString(sum[:])
 
-	remoteVer := "2.2.0"
+	remoteVer := "2.3.0"
 	var ts *httptest.Server
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -283,16 +283,16 @@ func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
 	cfg.CustomChangelogUrl = ts.URL + "/CHANGELOG.md"
 	_, _ = s.SaveConfig(cfg)
 
-	// Check + stage v2.2.0 zip
+	// Check + stage v2.3.0 zip
 	res1 := s.CheckAppUpdate(cfg)
-	if !res1.OK || !res1.IsForced || res1.LatestVersion != "2.2.0" {
+	if !res1.OK || !res1.IsForced || res1.LatestVersion != "2.3.0" {
 		t.Fatalf("unexpected check res1: %+v", res1)
 	}
-	st, err := s.StageAppUpdate("2.2.0", res1.Downloads, "")
+	st, err := s.StageAppUpdate("2.3.0", res1.Downloads, "")
 	if err != nil {
 		t.Fatalf("StageAppUpdate zip failed: %v", err)
 	}
-	if st.StagedVersion != "2.2.0" || st.StagedKind != "zip" {
+	if st.StagedVersion != "2.3.0" || st.StagedKind != "zip" {
 		t.Fatalf("unexpected staged state: %+v", st)
 	}
 	// Ensure user's data/config.json was NOT overwritten.
@@ -302,15 +302,15 @@ func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
 	}
 
 	// Refuse missing SHA256
-	if _, err := s.StageAppUpdate("2.2.0", []DownloadOption{{Label: "bad", Kind: "exe", URL: ts.URL + "/release.zip"}}, ""); err == nil {
+	if _, err := s.StageAppUpdate("2.3.0", []DownloadOption{{Label: "bad", Kind: "exe", URL: ts.URL + "/release.zip"}}, ""); err == nil {
 		t.Fatalf("expected missing sha256 rejection")
 	}
 
-	// Remote publishes v2.3.0 -> re-check must supersede staged v2.2.0!
-	remoteVer = "2.3.0"
+	// Remote publishes v2.4.0 -> re-check must supersede staged v2.3.0!
+	remoteVer = "2.4.0"
 	res2 := s.CheckAppUpdate(cfg)
-	if !res2.Superseded || res2.LatestVersion != "2.3.0" {
-		t.Fatalf("expected supersede to 2.3.0, got %+v", res2)
+	if !res2.Superseded || res2.LatestVersion != "2.4.0" {
+		t.Fatalf("expected supersede to 2.4.0, got %+v", res2)
 	}
 	if st2 := s.LoadUpdateState(); st2.StagedVersion != "" {
 		t.Fatalf("expected stale staged package cleared, got %+v", st2)
@@ -324,5 +324,95 @@ func TestStageZipSkipsDataAndSupersedesStaleStaged(t *testing.T) {
 	cl, _, err := s.RefreshChangelog(cfg)
 	if err != nil || len(cl) != 1 || cl[0].Version != "2.2.0" {
 		t.Fatalf("unexpected changelog: %+v err=%v", cl, err)
+	}
+}
+
+func TestConfigMigrationAndVocabSilentGuard(t *testing.T) {
+	// Old config without configVersion should enable SilentVocabUpdate once.
+	old := Config{SilentVocabUpdate: false, ConfigVersion: 0}
+	normalizeConfig(&old)
+	if !old.SilentVocabUpdate || old.ConfigVersion != CurrentConfigVersion {
+		t.Fatalf("expected v1->v2 migration to enable silentVocabUpdate, got %+v", old)
+	}
+
+	// Explicit opt-out on v2 must stay false.
+	explicitOff := Config{SilentVocabUpdate: false, ConfigVersion: CurrentConfigVersion}
+	normalizeConfig(&explicitOff)
+	if explicitOff.SilentVocabUpdate {
+		t.Fatalf("expected explicit opt-out to stay false, got %+v", explicitOff)
+	}
+
+	// Real v1 config.json on disk without configVersion should migrate via LoadConfig.
+	sMig, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	v1Path := filepath.Join(sMig.DataDir(), "config.json")
+	if err := os.WriteFile(v1Path, []byte(`{"silentVocabUpdate":false,"progressStart":1500}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := sMig.LoadConfig()
+	if err != nil || !loaded.SilentVocabUpdate || loaded.ConfigVersion != CurrentConfigVersion || loaded.ProgressStart != 1500 {
+		t.Fatalf("expected disk v1->v2 migration to enable silentVocabUpdate and keep progressStart, got %+v err=%v", loaded, err)
+	}
+	// After migration, an explicit opt-out persisted to disk must remain false.
+	loaded.SilentVocabUpdate = false
+	if _, err := sMig.SaveConfig(loaded); err != nil {
+		t.Fatal(err)
+	}
+	loaded2, err := sMig.LoadConfig()
+	if err != nil || loaded2.SilentVocabUpdate {
+		t.Fatalf("expected explicit opt-out on disk to stay false, got %+v err=%v", loaded2, err)
+	}
+
+	// Teacher manually edits vocab -> LastAppliedRemoteVocabVersion still matches remote, so no clobber!
+	incoming := []VocabEntry{{ID: 1442, Word: "残る", Kana: "のこる", Pos: "动词", Zh: "远端旧义", Level: "义务"}}
+	vBytes, _ := json.Marshal(incoming)
+	sum := sha256.Sum256(vBytes)
+	sha := hex.EncodeToString(sum[:])
+
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/vocab.json"):
+			_, _ = w.Write(vBytes)
+		case strings.HasPrefix(r.URL.Path, "/manifests/vocab.json"):
+			_ = json.NewEncoder(w).Encode(VocabManifest{
+				VocabVersion:   DefaultVocabVersion,
+				SilentEligible: true,
+				URL:            ts.URL + "/vocab.json",
+				SHA256:         sha,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	cfg, _ := s.LoadConfig()
+	cfg.UpdateSource = "custom"
+	cfg.UpdateFallback = false
+	cfg.UseReleasesApiFallback = false
+	cfg.CustomVocabManifestUrl = ts.URL + "/manifests/vocab.json"
+	_, _ = s.SaveConfig(cfg)
+
+	words, _, _ := s.LoadVocab()
+	words[1441].Zh = "老师手动修改"
+	if _, err := s.SaveVocab(words, "manual", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{store: s, port: 0}
+	req := httptest.NewRequest(http.MethodPost, "/api/updates/bootstrap", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if bytes.Contains(rec.Body.Bytes(), []byte(`"vocabUpdated":true`)) {
+		t.Fatalf("expected silent update skipped for already-applied remote version, got %s", rec.Body.String())
+	}
+
+	s.SetProgress(UpdateProgress{Active: true, Stage: "downloading", Message: "test", Percent: 55})
+	reqP := httptest.NewRequest(http.MethodGet, "/api/updates/progress", nil)
+	recP := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recP, reqP)
+	if !bytes.Contains(recP.Body.Bytes(), []byte(`"percent":55`)) {
+		t.Fatalf("expected progress 55, got %s", recP.Body.String())
 	}
 }

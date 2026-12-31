@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 (2026-12-31)
+- 默认启用词库静默更新（通过 `configVersion` 迁移，保留用户显式关闭选项）
+- 新增独立 `lastAppliedRemoteVocabVersion`，避免老师本地微调词库被相同远端版本覆盖
+- 修复启动检查并发改写共享 `httpClient.Timeout` 的竞争问题
+- 新增实时更新进度 API 与右上/底部进度提醒胶囊
+- 对战中词库更新延迟到回首页自动安全刷新；程序重启更新复用原窗口并轮询 `/api/health` 自动刷新
+- 新增 `scripts/release.ps1` 一键打包免 `data/` 的发布 `.zip` 并自动计算 `SHA256`
+
 ## 2.1.0 (2026-12-31)
 - 修复 UI 字体顺序导致的路径反斜杠显示为 `¥` 问题（UI 中文字体优先、路径等宽字体、日语内容独立日文字体）
 - 更新源升级为完整 URL 并默认预填 Gitee / 自建 Gitea / GitHub（兼容旧 `owner/repo` 简写迁移）

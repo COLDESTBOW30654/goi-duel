@@ -52,7 +52,7 @@ func main() {
 		}
 	}
 
-	srv := &Server{store: store, shutdown: triggerStop}
+	srv := &Server{store: store, port: port, shutdown: triggerStop}
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,

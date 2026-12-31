@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -109,9 +110,38 @@ type UpdateCheckResult struct {
 	Error          string           `json:"error,omitempty"`
 }
 
+type UpdateProgress struct {
+	Active        bool   `json:"active"`
+	Stage         string `json:"stage"` // idle | checking | vocab_updating | downloading | extracting | ready | restarting | done | error
+	Message       string `json:"message"`
+	TargetVersion string `json:"targetVersion,omitempty"`
+	ReceivedBytes int64  `json:"receivedBytes,omitempty"`
+	TotalBytes    int64  `json:"totalBytes,omitempty"`
+	Percent       int    `json:"percent,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
+}
+
+func (s *Store) SetProgress(p UpdateProgress) {
+	p.UpdatedAt = time.Now().Format("15:04:05")
+	s.progMu.Lock()
+	s.progress = p
+	s.progMu.Unlock()
+}
+
+func (s *Store) GetProgress() UpdateProgress {
+	s.progMu.RLock()
+	p := s.progress
+	s.progMu.RUnlock()
+	if p.Stage == "" {
+		p.Stage = "idle"
+	}
+	return p
+}
+
 type UpdateState struct {
-	LastCheckedAt string             `json:"lastCheckedAt"`
-	LastAppCheck  *UpdateCheckResult `json:"lastAppCheck,omitempty"`
+	LastCheckedAt                 string             `json:"lastCheckedAt"`
+	LastAppliedRemoteVocabVersion string             `json:"lastAppliedRemoteVocabVersion,omitempty"`
+	LastAppCheck                  *UpdateCheckResult `json:"lastAppCheck,omitempty"`
 	ForcedVersion string             `json:"forcedVersion,omitempty"`
 	MinVersion    string             `json:"minVersion,omitempty"`
 	ForcedNotes   string             `json:"forcedNotes,omitempty"`
@@ -365,6 +395,10 @@ func appendCacheBuster(rawURL string) string {
 }
 
 func (s *Store) fetchURL(rawURL string, maxBytes int64, noCache bool) ([]byte, error) {
+	return s.fetchURLWithTimeout(rawURL, maxBytes, noCache, 0)
+}
+
+func (s *Store) fetchURLWithTimeout(rawURL string, maxBytes int64, noCache bool, timeout time.Duration) ([]byte, error) {
 	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
 		return nil, errors.New("仅支持 http/https 地址")
 	}
@@ -372,7 +406,13 @@ func (s *Store) fetchURL(rawURL string, maxBytes int64, noCache bool) ([]byte, e
 	if noCache {
 		target = appendCacheBuster(rawURL)
 	}
-	req, err := http.NewRequest(http.MethodGet, target, nil)
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +432,7 @@ func (s *Store) fetchURL(rawURL string, maxBytes int64, noCache bool) ([]byte, e
 	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 }
 
-func (s *Store) downloadToFile(rawURL, destPath string, maxBytes int64) (string, int64, error) {
+func (s *Store) downloadToFile(rawURL, destPath string, maxBytes int64, onProgress func(received, total int64)) (string, int64, error) {
 	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
 		return "", 0, errors.New("仅支持 http/https 下载地址")
 	}
@@ -418,8 +458,36 @@ func (s *Store) downloadToFile(rawURL, destPath string, maxBytes int64) (string,
 	if err != nil {
 		return "", 0, err
 	}
+	total := resp.ContentLength
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxBytes+1))
+	var received int64
+	buf := make([]byte, 32*1024)
+	var copyErr error
+	for {
+		nr, rErr := resp.Body.Read(buf)
+		if nr > 0 {
+			nw, wErr := f.Write(buf[:nr])
+			if wErr != nil {
+				copyErr = wErr
+				break
+			}
+			_, _ = h.Write(buf[:nw])
+			received += int64(nw)
+			if received > maxBytes {
+				copyErr = errors.New("下载文件超过大小限制")
+				break
+			}
+			if onProgress != nil {
+				onProgress(received, total)
+			}
+		}
+		if rErr != nil {
+			if rErr != io.EOF {
+				copyErr = rErr
+			}
+			break
+		}
+	}
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(destPath)
@@ -429,11 +497,7 @@ func (s *Store) downloadToFile(rawURL, destPath string, maxBytes int64) (string,
 		_ = os.Remove(destPath)
 		return "", 0, closeErr
 	}
-	if n > maxBytes {
-		_ = os.Remove(destPath)
-		return "", 0, errors.New("下载文件超过大小限制")
-	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
+	return hex.EncodeToString(h.Sum(nil)), received, nil
 }
 
 func verifySHA256(data []byte, expected string) error {
@@ -602,6 +666,9 @@ func (s *Store) loadUpdateStateLocked() UpdateState {
 	if err == nil {
 		_ = json.Unmarshal(raw, &st)
 	}
+	if st.LastAppliedRemoteVocabVersion == "" {
+		st.LastAppliedRemoteVocabVersion = DefaultVocabVersion
+	}
 	// If the currently running binary already caught up, clear forced/staged flags.
 	if st.ForcedVersion != "" && compareSemver(AppVersion, st.ForcedVersion) >= 0 {
 		if st.MinVersion == "" || compareSemver(AppVersion, st.MinVersion) >= 0 {
@@ -657,6 +724,10 @@ func (s *Store) ClearStagedLocked(st *UpdateState) {
 // --- Full App Update Check (always re-fetches remote) ---
 
 func (s *Store) CheckAppUpdate(cfg Config) UpdateCheckResult {
+	return s.checkAppUpdateWithTimeout(cfg, 0)
+}
+
+func (s *Store) checkAppUpdateWithTimeout(cfg Config, timeout time.Duration) UpdateCheckResult {
 	now := time.Now().Format("2006-01-02 15:04:05")
 	res := UpdateCheckResult{
 		CurrentVersion: AppVersion,
@@ -674,7 +745,7 @@ func (s *Store) CheckAppUpdate(cfg Config) UpdateCheckResult {
 	var hitSource, hitURL string
 	var errs []string
 	for _, c := range cands {
-		data, err := s.fetchURL(c.URL, 2<<20, true)
+		data, err := s.fetchURLWithTimeout(c.URL, 2<<20, true, timeout)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Source, err))
 			continue
@@ -841,7 +912,30 @@ func (s *Store) StageAppUpdate(targetVersion string, candidates []DownloadOption
 			errs = append(errs, fmt.Sprintf("%s: 缺少有效 SHA256，已拒绝静默下载", opt.Label))
 			continue
 		}
-		actual, _, err := s.downloadToFile(opt.URL, tmpDownload, 160<<20)
+		s.SetProgress(UpdateProgress{
+			Active:        true,
+			Stage:         "downloading",
+			Message:       fmt.Sprintf("正在下载 v%s…", targetVersion),
+			TargetVersion: targetVersion,
+		})
+		actual, _, err := s.downloadToFile(opt.URL, tmpDownload, 160<<20, func(rec, tot int64) {
+			pct := 0
+			if tot > 0 {
+				pct = int(rec * 100 / tot)
+				if pct > 100 {
+					pct = 100
+				}
+			}
+			s.SetProgress(UpdateProgress{
+				Active:        true,
+				Stage:         "downloading",
+				Message:       fmt.Sprintf("正在下载 v%s（%d%%）", targetVersion, pct),
+				TargetVersion: targetVersion,
+				ReceivedBytes: rec,
+				TotalBytes:    tot,
+				Percent:       pct,
+			})
+		})
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", opt.Label, err))
 			continue
@@ -854,6 +948,13 @@ func (s *Store) StageAppUpdate(targetVersion string, candidates []DownloadOption
 
 		finalSHA := actual
 		if opt.Kind == "zip" {
+			s.SetProgress(UpdateProgress{
+				Active:        true,
+				Stage:         "extracting",
+				Message:       fmt.Sprintf("正在校验解压 v%s…", targetVersion),
+				TargetVersion: targetVersion,
+				Percent:       100,
+			})
 			extractedSHA, err := extractReleaseZip(tmpDownload, updateDir, stagedExe)
 			_ = os.Remove(tmpDownload)
 			if err != nil {
@@ -879,10 +980,24 @@ func (s *Store) StageAppUpdate(targetVersion string, candidates []DownloadOption
 		st.StagedAt = time.Now().Format("2006-01-02 15:04:05")
 		_ = writeJSONAtomic(s.updateStatePath(), st)
 		s.mu.Unlock()
+		s.SetProgress(UpdateProgress{
+			Active:        false,
+			Stage:         "ready",
+			Message:       fmt.Sprintf("新版本 v%s 已就绪", targetVersion),
+			TargetVersion: targetVersion,
+			Percent:       100,
+		})
 		return st, nil
 	}
 
-	return s.LoadUpdateState(), errors.New(strings.Join(errs, "；"))
+	errMsg := strings.Join(errs, "；")
+	s.SetProgress(UpdateProgress{
+		Active:        false,
+		Stage:         "error",
+		Message:       errMsg,
+		TargetVersion: targetVersion,
+	})
+	return s.LoadUpdateState(), errors.New(errMsg)
 }
 
 // extractReleaseZip safely extracts the application executable (and optional

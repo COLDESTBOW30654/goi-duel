@@ -7,6 +7,7 @@ export type ComboTheme = "wa" | "hok";
 export type UpdateSource = "gitee" | "github" | "gitea" | "custom";
 
 export interface AppConfig {
+  configVersion: number;
   rangeMode: RangeMode;
   progressStart: number;
   groupSize: number;
@@ -193,8 +194,20 @@ export interface AppUpdateCheckResult {
   error?: string;
 }
 
+export interface UpdateProgress {
+  active: boolean;
+  stage: "idle" | "checking" | "vocab_updating" | "downloading" | "extracting" | "ready" | "restarting" | "done" | "error";
+  message: string;
+  targetVersion?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  percent?: number;
+  updatedAt?: string;
+}
+
 export interface UpdateState {
   lastCheckedAt: string;
+  lastAppliedRemoteVocabVersion?: string;
   lastAppCheck?: AppUpdateCheckResult;
   forcedVersion?: string;
   minVersion?: string;

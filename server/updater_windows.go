@@ -27,7 +27,7 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (s *Store) ApplyStagedUpdateAndRestart(currentExe string) error {
+func (s *Store) ApplyStagedUpdateAndRestart(currentExe string, port int) error {
 	st := s.LoadUpdateState()
 	if st.StagedPath == "" || st.StagedSHA256 == "" {
 		return errors.New("没有已就绪的暂存更新包")
@@ -53,6 +53,11 @@ func (s *Store) ApplyStagedUpdateAndRestart(currentExe string) error {
 		}
 	}
 
+	restartArgs := "-no-open"
+	if port > 0 {
+		restartArgs = fmt.Sprintf("-no-open -port %d", port)
+	}
+
 	script := fmt.Sprintf(`@echo off
 chcp 65001 >nul
 set "PID=%d"
@@ -68,7 +73,7 @@ copy /y "%s" "%s" >nul
 if errorlevel 1 exit /b 1
 %sdel /f /q "%s" >nul 2>&1
 del /f /q "%s\extra_*" >nul 2>&1
-start "" "%s"
+start "" "%s" %s
 del /f /q "%%~f0" >nul 2>&1
 `,
 		os.Getpid(),
@@ -82,11 +87,19 @@ del /f /q "%%~f0" >nul 2>&1
 		st.StagedPath,
 		updateDir,
 		currentExe,
+		restartArgs,
 	)
 
 	if err := os.WriteFile(batPath, []byte(script), 0o755); err != nil {
 		return err
 	}
+	s.SetProgress(UpdateProgress{
+		Active:        true,
+		Stage:         "restarting",
+		Message:       fmt.Sprintf("正在应用 v%s 并重启…", st.StagedVersion),
+		TargetVersion: st.StagedVersion,
+		Percent:       100,
+	})
 	cmd := exec.Command("cmd.exe", "/c", "start", "", "/min", batPath)
 	return cmd.Start()
 }

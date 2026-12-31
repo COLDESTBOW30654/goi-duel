@@ -19,6 +19,7 @@ import (
 
 type Server struct {
 	store    *Store
+	port     int
 	shutdown func()
 }
 
@@ -62,6 +63,7 @@ func (srv *Server) Handler() http.Handler {
 
 	// Multi-mirror updates, releases, announcements & changelog
 	mux.HandleFunc("GET /api/updates/status", srv.handleGetUpdateStatus)
+	mux.HandleFunc("GET /api/updates/progress", srv.handleGetUpdateProgress)
 	mux.HandleFunc("POST /api/updates/bootstrap", srv.handleBootstrapUpdates)
 	mux.HandleFunc("POST /api/update/check", srv.handleCheckAppUpdate)
 	mux.HandleFunc("POST /api/update/stage", srv.handleStageAppUpdate)
@@ -370,13 +372,17 @@ func (srv *Server) handleStageAppUpdate(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (srv *Server) handleGetUpdateProgress(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, srv.store.GetProgress())
+}
+
 func (srv *Server) handleApplyAppUpdate(w http.ResponseWriter, _ *http.Request) {
 	exe, err := os.Executable()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := srv.store.ApplyStagedUpdateAndRestart(exe); err != nil {
+	if err := srv.store.ApplyStagedUpdateAndRestart(exe, srv.port); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -490,12 +496,15 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 		return
 	}
 
-	// Short timeout so offline classrooms are never stalled.
-	prevTimeout := srv.store.httpClient.Timeout
-	srv.store.httpClient.Timeout = 4 * time.Second
-	defer func() { srv.store.httpClient.Timeout = prevTimeout }()
+	// Use per-request timeout so concurrent calls never race on shared httpClient.
+	const bootTimeout = 4 * time.Second
+	srv.store.SetProgress(UpdateProgress{
+		Active:  true,
+		Stage:   "checking",
+		Message: "正在检查更新与公告…",
+	})
 
-	appRes := srv.store.CheckAppUpdate(cfg)
+	appRes := srv.store.checkAppUpdateWithTimeout(cfg, bootTimeout)
 	annItems, annUpdatedAt, _, annErr := srv.store.RefreshAnnouncements(cfg)
 	_, _, _ = srv.store.RefreshChangelog(cfg)
 
@@ -503,26 +512,63 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 	vocabVersion := ""
 	var updatedWords []VocabEntry
 	var updatedMeta *VocabMeta
+	st := srv.store.LoadUpdateState()
+	lastAppliedRemote := st.LastAppliedRemoteVocabVersion
+	if lastAppliedRemote == "" {
+		lastAppliedRemote = DefaultVocabVersion
+	}
+
 	if cfg.SilentVocabUpdate {
-		if m, src, vBytes, err := srv.fetchVocabManifestAndData(cfg); err == nil && m.SilentEligible && strings.TrimSpace(m.SHA256) != "" {
-			_, curMeta, _ := srv.store.LoadVocab()
-			if m.VocabVersion != "" && m.VocabVersion != curMeta.VocabVersion {
-				if _, meta, err := srv.store.ApplyImport(vBytes, "json", "merge", "silent:"+src.Source, m.VocabVersion); err == nil {
-					vocabUpdated = true
-					vocabVersion = meta.VocabVersion
-					updatedWords, _, _ = srv.store.LoadVocab()
-					mCopy := meta
-					updatedMeta = &mCopy
-				}
+		if m, src, vBytes, err := srv.fetchVocabManifestAndData(cfg); err == nil &&
+			m.SilentEligible &&
+			sha256Re.MatchString(strings.ToLower(strings.TrimSpace(m.SHA256))) &&
+			m.VocabVersion != "" &&
+			m.VocabVersion != lastAppliedRemote {
+			srv.store.SetProgress(UpdateProgress{
+				Active:        true,
+				Stage:         "vocab_updating",
+				Message:       fmt.Sprintf("正在静默更新词库 %s…", m.VocabVersion),
+				TargetVersion: m.VocabVersion,
+			})
+			if _, meta, err := srv.store.ApplyImport(vBytes, "json", "merge", "silent:"+src.Source, m.VocabVersion); err == nil {
+				vocabUpdated = true
+				vocabVersion = meta.VocabVersion
+				updatedWords, _, _ = srv.store.LoadVocab()
+				mCopy := meta
+				updatedMeta = &mCopy
+				srv.store.mu.Lock()
+				st2 := srv.store.loadUpdateStateLocked()
+				st2.LastAppliedRemoteVocabVersion = m.VocabVersion
+				_ = writeJSONAtomic(srv.store.updateStatePath(), st2)
+				st = st2
+				srv.store.mu.Unlock()
 			}
 		}
 	}
 
-	st := srv.store.LoadUpdateState()
+	st = srv.store.LoadUpdateState()
 	if cfg.SilentAppUpdate && appRes.OK && appRes.HasUpdate && appRes.SilentUpdate && st.StagedVersion != appRes.LatestVersion {
 		if nextSt, err := srv.store.StageAppUpdate(appRes.LatestVersion, appRes.Downloads, ""); err == nil {
 			st = nextSt
 		}
+	} else if st.StagedVersion != "" {
+		srv.store.SetProgress(UpdateProgress{
+			Active:        false,
+			Stage:         "ready",
+			Message:       fmt.Sprintf("新版本 v%s 已就绪", st.StagedVersion),
+			TargetVersion: st.StagedVersion,
+			Percent:       100,
+		})
+	} else if vocabUpdated {
+		srv.store.SetProgress(UpdateProgress{
+			Active:        false,
+			Stage:         "done",
+			Message:       fmt.Sprintf("词库已更新至 %s", vocabVersion),
+			TargetVersion: vocabVersion,
+			Percent:       100,
+		})
+	} else {
+		srv.store.SetProgress(UpdateProgress{Active: false, Stage: "idle", Message: ""})
 	}
 
 	resp := map[string]any{

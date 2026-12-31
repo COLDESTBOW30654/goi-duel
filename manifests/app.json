@@ -1,11 +1,23 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "minVersion": "2.0.0",
   "forceUpdate": false,
   "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "修复路径字体反斜杠显示为 ¥，更新源改为完整 URL，新增仓库公告、更新日志、强制更新、Releases API 兜底、外链/ZIP 安全更新与防缓存重查。",
+  "notes": "默认启用词库静默更新，新增实时更新进度胶囊、对战中延迟安全刷新、程序重启复用窗口自动刷新与 scripts/release.ps1。",
   "changelog": [
+    {
+      "version": "2.2.0",
+      "date": "2026-12-31",
+      "items": [
+        "默认启用词库静默更新（configVersion 迁移保留用户显式关闭选项）",
+        "新增独立 lastAppliedRemoteVocabVersion，避免老师本地改词后被相同远端版本误覆盖",
+        "修复启动检查并发修改共享 HTTP 超时的竞争问题",
+        "新增实时更新进度胶囊（检查/词库更新/下载百分比/解压校验/重启遮罩）",
+        "对战中词库更新延迟至回首页自动刷新；程序重启更新复用当前窗口并自动轮询刷新",
+        "新增 scripts/release.ps1 一键生成免 data/ 发布包并计算 SHA256"
+      ]
+    },
     {
       "version": "2.1.0",
       "date": "2026-12-31",

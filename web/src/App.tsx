@@ -9,6 +9,7 @@ import { InkCelebration } from "./components/InkCelebration";
 import { MistakeModal } from "./components/MistakeModal";
 import { ResultModal } from "./components/ResultModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { UpdateNoticeBar } from "./components/UpdateNoticeBar";
 import { VocabModal } from "./components/VocabModal";
 import { buildRound, computeRangeBounds } from "./game/questionGen";
 import { useBattle } from "./game/useBattle";
@@ -21,6 +22,7 @@ import type {
   MistakeEntry,
   ResolvedSourceURLs,
   SfxPack,
+  UpdateProgress,
   UpdateState,
   VersionInfo,
   VocabEntry,
@@ -43,6 +45,12 @@ export function App() {
   const [annUpdatedAt, setAnnUpdatedAt] = useState("");
   const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
   const [forceBusy, setForceBusy] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [pendingVocabVer, setPendingVocabVer] = useState<string | null>(null);
+  const pendingVocabRef = useRef<{ words: VocabEntry[]; meta: VocabMeta } | null>(null);
+  const progressPollRef = useRef<number | null>(null);
+  const battlePhaseRef = useRef<string>("idle");
 
   const [showMistakes, setShowMistakes] = useState(false);
   const [showVocab, setShowVocab] = useState(false);
@@ -92,15 +100,71 @@ export function App() {
       });
   }, []);
 
+  const startProgressPolling = useCallback(() => {
+    if (progressPollRef.current !== null) return;
+    progressPollRef.current = window.setInterval(() => {
+      api
+        .getUpdateProgress()
+        .then((p) => {
+          setUpdateProgress(p);
+          if (!p.active && p.stage !== "restarting") {
+            if (progressPollRef.current !== null) {
+              window.clearInterval(progressPollRef.current);
+              progressPollRef.current = null;
+            }
+          }
+        })
+        .catch(() => {});
+    }, 350);
+  }, []);
+
+  const stopProgressPolling = useCallback(() => {
+    if (progressPollRef.current !== null) {
+      window.clearInterval(progressPollRef.current);
+      progressPollRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopProgressPolling(), [stopProgressPolling]);
+
+  const waitForRestartAndReload = useCallback(() => {
+    setRestarting(true);
+    let attempts = 0;
+    const prevVer = version?.version || "";
+    const timer = window.setInterval(() => {
+      attempts++;
+      if (attempts > 55) {
+        window.clearInterval(timer);
+        setRestarting(false);
+        showToast("重启等待超时，请手动重新打开应用");
+        return;
+      }
+      api
+        .getHealth()
+        .then((h) => {
+          if (h.ok && (attempts >= 2 || h.appVersion !== prevVer)) {
+            window.clearInterval(timer);
+            window.location.reload();
+          }
+        })
+        .catch(() => {
+          // Server is restarting; keep polling.
+        });
+    }, 700);
+  }, [showToast, version?.version]);
+
   // Async background update & announcement check (never blocks home render)
   useEffect(() => {
     if (!cfg || bootStartedRef.current) return;
     bootStartedRef.current = true;
     if (!cfg.autoCheckUpdates) return;
 
+    startProgressPolling();
     api
       .bootstrapUpdates()
       .then((res) => {
+        stopProgressPolling();
+        setUpdateProgress(null);
         setUpdateState(res.state);
         if (res.sources) setResolvedSources(res.sources);
         if (res.announcements) setAnnouncements(res.announcements);
@@ -109,16 +173,21 @@ export function App() {
         if (res.state.changelog) setChangelog(res.state.changelog);
 
         if (res.vocabUpdated && res.words && res.meta) {
-          setVocab(res.words);
-          setVocabMeta(res.meta);
-          setVersion((v) =>
-            v ? { ...v, vocabVersion: res.meta!.vocabVersion, wordCount: res.meta!.wordCount } : v,
-          );
-          showToast(`已静默更新词库至 ${res.vocabVersion}`);
+          if (battlePhaseRef.current === "idle") {
+            setVocab(res.words);
+            setVocabMeta(res.meta);
+            setVersion((v) =>
+              v ? { ...v, vocabVersion: res.meta!.vocabVersion, wordCount: res.meta!.wordCount } : v,
+            );
+            showToast(`词库已静默更新至 ${res.vocabVersion} 并自动刷新`);
+          } else {
+            pendingVocabRef.current = { words: res.words, meta: res.meta };
+            setPendingVocabVer(res.meta.vocabVersion);
+          }
         } else if (res.appCheck?.superseded) {
           showToast(`发现更新版本 v${res.appCheck.latestVersion}，已清除旧暂存`);
         } else if (res.state.stagedVersion && !res.appCheck?.isForced) {
-          showToast(`新版本 v${res.state.stagedVersion} 已暂存，可在设置中重启更新`);
+          showToast(`新版本 v${res.state.stagedVersion} 已暂存，可随时重启更新`);
         }
 
         const list = res.announcements || res.state.announcements || [];
@@ -131,9 +200,10 @@ export function App() {
         }
       })
       .catch(() => {
-        // Offline classroom: ignore bootstrap errors silently.
+        stopProgressPolling();
+        setUpdateProgress(null);
       });
-  }, [cfg, showToast]);
+  }, [cfg, showToast, startProgressPolling, stopProgressPolling]);
 
   // Sync audio engine when settings change
   useEffect(() => {
@@ -211,6 +281,22 @@ export function App() {
   }, []);
 
   const battle = useBattle({ cfg, onMistake: handleRecordMistake });
+  battlePhaseRef.current = battle.phase;
+
+  // Apply deferred vocab update safely as soon as user returns to home.
+  useEffect(() => {
+    if (battle.phase === "idle" && pendingVocabRef.current) {
+      const pending = pendingVocabRef.current;
+      pendingVocabRef.current = null;
+      setPendingVocabVer(null);
+      setVocab(pending.words);
+      setVocabMeta(pending.meta);
+      setVersion((v) =>
+        v ? { ...v, vocabVersion: pending.meta.vocabVersion, wordCount: pending.meta.wordCount } : v,
+      );
+      showToast(`已自动刷新最新词库（${pending.meta.vocabVersion}）`);
+    }
+  }, [battle.phase, showToast]);
 
   const startBattle = useCallback(
     (overrideWordIds?: number[], labelOverride?: string) => {
@@ -297,6 +383,7 @@ export function App() {
 
   const handleForceStage = async (preferredUrl = "") => {
     setForceBusy(true);
+    startProgressPolling();
     try {
       const resp = await api.stageAppUpdate(preferredUrl);
       setUpdateState(resp.state);
@@ -304,6 +391,8 @@ export function App() {
     } catch (e) {
       showToast(e instanceof Error ? e.message : "下载失败");
     } finally {
+      stopProgressPolling();
+      setUpdateProgress(null);
       setForceBusy(false);
     }
   };
@@ -312,7 +401,7 @@ export function App() {
     setForceBusy(true);
     try {
       await api.applyAppUpdate();
-      showToast("正在重启应用更新…");
+      waitForRestartAndReload();
     } catch (e) {
       showToast(e instanceof Error ? e.message : "重启更新失败");
       setForceBusy(false);
@@ -496,7 +585,7 @@ export function App() {
 
       {isForcedUpdate && updateState && (
         <ForceUpdateModal
-          currentVersion={version?.version || "2.1.0"}
+          currentVersion={version?.version || "2.2.0"}
           state={updateState}
           result={(updateState.lastAppCheck as AppUpdateCheckResult) || null}
           busy={forceBusy}
@@ -506,6 +595,16 @@ export function App() {
           onShutdown={() => void handleShutdown()}
         />
       )}
+
+      <UpdateNoticeBar
+        progress={updateProgress}
+        pendingVocabVersion={pendingVocabVer}
+        stagedVersion={updateState?.stagedVersion || null}
+        restarting={restarting}
+        onRefreshVocabNow={() => battle.backToHome()}
+        onApplyRestart={() => void handleForceApply()}
+        onDismiss={() => setUpdateProgress(null)}
+      />
 
       {toast && <div className="toast-bar">{toast}</div>}
     </div>

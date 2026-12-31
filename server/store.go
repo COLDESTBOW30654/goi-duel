@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	AppVersion          = "2.1.0"
-	DefaultVocabVersion = "2026.12.31-r1"
-	MaxBackups          = 10
+	AppVersion           = "2.2.0"
+	DefaultVocabVersion  = "2026.12.31-r1"
+	CurrentConfigVersion = 2
+	MaxBackups           = 10
 )
 
 var (
@@ -60,6 +61,7 @@ var (
 )
 
 type Config struct {
+	ConfigVersion          int              `json:"configVersion"`
 	RangeMode              string           `json:"rangeMode"` // current | review | learned | all | mistakes | custom
 	ProgressStart          int              `json:"progressStart"`
 	GroupSize              int              `json:"groupSize"`
@@ -103,6 +105,7 @@ type Config struct {
 
 func defaultConfig() Config {
 	return Config{
+		ConfigVersion:          CurrentConfigVersion,
 		RangeMode:              "current",
 		ProgressStart:          1442,
 		GroupSize:              30,
@@ -134,7 +137,7 @@ func defaultConfig() Config {
 		UpdateFallback:         true,
 		UseReleasesApiFallback: true,
 		AutoCheckUpdates:       true,
-		SilentVocabUpdate:      false,
+		SilentVocabUpdate:      true,
 		SilentAppUpdate:        false,
 		ReadAnnouncementIDs:    []string{},
 	}
@@ -222,6 +225,8 @@ type customPackMeta struct {
 
 type Store struct {
 	mu           sync.Mutex
+	progMu       sync.RWMutex
+	progress     UpdateProgress
 	dataDir      string
 	defaultVocab []VocabEntry
 	httpClient   *http.Client
@@ -323,14 +328,23 @@ func (s *Store) loadConfigLocked() (Config, error) {
 		}
 		return cfg, err
 	}
+	cfg.ConfigVersion = 0
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return defaultConfig(), nil
 	}
+	migrated := cfg.ConfigVersion < CurrentConfigVersion
 	normalizeConfig(&cfg)
+	if migrated {
+		_ = writeJSONAtomic(path, cfg)
+	}
 	return cfg, nil
 }
 
 func normalizeConfig(cfg *Config) {
+	if cfg.ConfigVersion < CurrentConfigVersion {
+		cfg.SilentVocabUpdate = true
+		cfg.ConfigVersion = CurrentConfigVersion
+	}
 	if cfg.ShuffleBags == nil {
 		cfg.ShuffleBags = map[string][]int{}
 	}

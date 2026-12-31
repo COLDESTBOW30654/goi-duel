@@ -695,7 +695,14 @@ export function SettingsModal({
                 <div style={{ padding: 12, background: "var(--washi)", border: "1.5px solid var(--ink)", borderRadius: 4 }}>
                   {!appUpdateRes.configured && <div className="muted-note">{appUpdateRes.message}</div>}
                   {appUpdateRes.configured && !appUpdateRes.ok && (
-                    <div style={{ color: "var(--shu)", fontSize: 13 }}>{appUpdateRes.error}</div>
+                    <div style={{ color: "var(--shu)", fontSize: 13 }}>
+                      {appUpdateRes.error}
+                      {updateState?.lastCheckedAt && (
+                        <div className="muted-note" style={{ marginTop: 4 }}>
+                          当前离线，已保留本地缓存（上次检查：{updateState.lastCheckedAt}）
+                        </div>
+                      )}
+                    </div>
                   )}
                   {appUpdateRes.configured && appUpdateRes.ok && (
                     <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -710,6 +717,13 @@ export function SettingsModal({
                         </strong>
                       </div>
                       {appUpdateRes.notes && <div className="muted-note">{appUpdateRes.notes}</div>}
+                      {appUpdateRes.hasUpdate && appUpdateRes.changelog && appUpdateRes.changelog.length > 0 && (
+                        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.6 }}>
+                          {appUpdateRes.changelog[0].items.slice(0, 5).map((it, idx) => (
+                            <li key={idx}>{it}</li>
+                          ))}
+                        </ul>
+                      )}
                       {appUpdateRes.hasUpdate && appUpdateRes.downloads && appUpdateRes.downloads.length > 0 && (
                         <div className="flex-row">
                           {appUpdateRes.downloads.map((d) =>
