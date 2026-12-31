@@ -1,11 +1,24 @@
 {
-  "version": "2.2.1",
+  "version": "2.2.2",
   "minVersion": "2.2.0",
   "forceUpdate": false,
   "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "修复 Windows 中文路径自更新替换脚本编码问题（改为无黑框 PowerShell 静默替换），更新源改为清单唯一权威，并过滤 Gitee 源码包及重复发行页按钮。",
+  "notes": "修复启动器编码隐患、新增单实例防多开、透传 apply_error.log 与静默词库更新错误、BGM 按需加载、结算页「下一组开战」与一键 data/ 快照备份恢复，并更新 README 与使用说明。",
   "changelog": [
+    {
+      "version": "2.2.2",
+      "date": "2026-12-31",
+      "items": [
+        "启动器 打开游戏.bat 重写为纯 ASCII CRLF（隐藏 PowerShell 启动）",
+        "运行时透传 update/apply_error.log 并支持一键关闭清除",
+        "新增单实例健康探测，重复双击同目录程序自动唤起已有窗口",
+        "背景音乐按需加载，消除关闭音乐启动时的 net::ERR_ABORTED",
+        "结算页新增「下一组开战」快捷按钮",
+        "设置页新增一键导出/恢复 data/ 快照 .zip（可选包含音频与音效包）",
+        "同步更新 README.md 与使用说明.txt"
+      ]
+    },
     {
       "version": "2.2.1",
       "date": "2026-12-31",
@@ -48,33 +61,33 @@
     }
   ],
   "downloadUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
-  "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d",
+  "sha256": "dadfb67047fa9dab150df3df148afe4672170768a670a06300e43e5c9a8ae35a",
   "downloads": [
     {
       "label": "Gitee 直链更新 (ZIP)",
       "source": "gitee",
       "kind": "zip",
-      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/download/v2.2.1/goi-duel-2.2.1-win-x64.zip",
-      "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d"
+      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/download/v2.2.2/goi-duel-2.2.2-win-x64.zip",
+      "sha256": "dadfb67047fa9dab150df3df148afe4672170768a670a06300e43e5c9a8ae35a"
     },
     {
       "label": "自建 Gitea 直链更新 (ZIP)",
       "source": "gitea",
       "kind": "zip",
-      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/download/v2.2.1/goi-duel-2.2.1-win-x64.zip",
-      "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d"
+      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/download/v2.2.2/goi-duel-2.2.2-win-x64.zip",
+      "sha256": "dadfb67047fa9dab150df3df148afe4672170768a670a06300e43e5c9a8ae35a"
     },
     {
       "label": "Gitee 最新发行",
       "source": "gitee",
       "kind": "page",
-      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/tag/v2.2.1"
+      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/tag/v2.2.2"
     },
     {
       "label": "自建 Gitea 发行",
       "source": "gitea",
       "kind": "page",
-      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/v2.2.1"
+      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/v2.2.2"
     },
     {
       "label": "GitHub 全量发行",

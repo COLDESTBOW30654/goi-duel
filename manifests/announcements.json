@@ -2,6 +2,16 @@
   "updatedAt": "2026-12-31",
   "items": [
     {
+      "id": "ann-20261231-v222",
+      "title": "語彙対決 v2.2.2 发布",
+      "level": "info",
+      "pinned": false,
+      "date": "2026-12-31",
+      "content": "修复启动器编码隐患，新增单实例防多开、更新错误日志提醒、BGM 按需加载、结算页「下一组开战」及一键 data/ 快照备份恢复。",
+      "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+      "linkText": "查看发行版"
+    },
+    {
       "id": "ann-20261231-v221",
       "title": "語彙対決 v2.2.1 发布",
       "level": "info",
