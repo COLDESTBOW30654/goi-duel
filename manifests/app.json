@@ -1,10 +1,10 @@
 {
   "version": "2.2.0",
-  "minVersion": "2.0.0",
-  "forceUpdate": false,
+  "minVersion": "2.2.0",
+  "forceUpdate": true,
   "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "默认启用词库静默更新，新增实时更新进度胶囊、对战中延迟安全刷新、程序重启复用窗口自动刷新与 scripts/release.ps1。",
+  "notes": "默认启用词库静默更新，新增实时更新进度胶囊、对战中延迟安全刷新、程序重启复用窗口自动刷新与 scripts/release.ps1。请更新至 v2.2.0 后继续使用。",
   "changelog": [
     {
       "version": "2.2.0",
@@ -38,7 +38,7 @@
     }
   ],
   "downloadUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
-  "sha256": "",
+  "sha256": "e5afb0aedd3f39b8fd7eae5f0de6e88dd91072a8f1f7143e3013cebb0cbfafd5",
   "downloads": [
     {
       "label": "Gitee 最新发行",
