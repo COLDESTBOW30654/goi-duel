@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Version = "2.2.0",
-    [switch]$UpdateManifest
+    [switch]$UpdateManifest,
+    [switch]$IncludeGithubDirect
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,9 +40,56 @@ Write-Host "EXE SHA256: $ExeSha" -ForegroundColor Cyan
 if ($UpdateManifest) {
     $mPath = Join-Path $Root "manifests\app.json"
     $m = Get-Content $mPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $tag = "v$Version"
     $m.version = $Version
     $m.releaseDate = Get-Date -Format "yyyy-MM-dd"
     $m.sha256 = $ZipSha
+    $downloads = @(
+        [ordered]@{
+            label  = "Gitee 直链更新 (ZIP)"
+            source = "gitee"
+            kind   = "zip"
+            url    = "https://gitee.com/coldestbow30654/goi-duel/releases/download/$tag/$ZipName"
+            sha256 = $ZipSha
+        },
+        [ordered]@{
+            label  = "自建 Gitea 直链更新 (ZIP)"
+            source = "gitea"
+            kind   = "zip"
+            url    = "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/download/$tag/$ZipName"
+            sha256 = $ZipSha
+        }
+    )
+    if ($IncludeGithubDirect) {
+        $downloads += [ordered]@{
+            label  = "GitHub 直链更新 (ZIP)"
+            source = "github"
+            kind   = "zip"
+            url    = "https://github.com/COLDESTBOW30654/goi-duel/releases/download/$tag/$ZipName"
+            sha256 = $ZipSha
+        }
+    }
+    $downloads += @(
+        [ordered]@{
+            label  = "Gitee 最新发行"
+            source = "gitee"
+            kind   = "page"
+            url    = "https://gitee.com/coldestbow30654/goi-duel/releases/tag/$tag"
+        },
+        [ordered]@{
+            label  = "自建 Gitea 发行"
+            source = "gitea"
+            kind   = "page"
+            url    = "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/$tag"
+        },
+        [ordered]@{
+            label  = "GitHub 全量发行"
+            source = "github"
+            kind   = "page"
+            url    = "https://github.com/COLDESTBOW30654/goi-duel/releases"
+        }
+    )
+    $m.downloads = $downloads
     $m | ConvertTo-Json -Depth 10 | Set-Content -Path $mPath -Encoding UTF8
-    Write-Host "==> Updated $mPath with version $Version and ZIP SHA256" -ForegroundColor Green
+    Write-Host "==> Updated $mPath with version $Version, downloads, and ZIP SHA256" -ForegroundColor Green
 }

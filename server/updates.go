@@ -789,7 +789,8 @@ func (s *Store) checkAppUpdateWithTimeout(cfg Config, timeout time.Duration) Upd
 
 	var releaseOpts []DownloadOption
 	var relLatest *releaseAPIResp
-	if cfg.UseReleasesApiFallback {
+	manifestHasDownloads := manifest != nil && (len(manifest.Downloads) > 0 || strings.TrimSpace(manifest.DownloadURL) != "")
+	if cfg.UseReleasesApiFallback && (manifest == nil || !manifestHasDownloads) {
 		for _, rs := range resolved {
 			rel, opts, err := s.fetchLatestReleaseAPI(cfg, rs)
 			if err != nil {

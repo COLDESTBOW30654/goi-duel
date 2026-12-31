@@ -381,6 +381,43 @@ func TestFetchLatestReleaseSkipsSourceArchives(t *testing.T) {
 	}
 }
 
+func TestManifestAuthoritativeSkipsReleasesAPI(t *testing.T) {
+	apiHit := false
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/manifests/app.json"):
+			_ = json.NewEncoder(w).Encode(AppManifest{
+				Version: "2.3.0",
+				Downloads: []DownloadOption{
+					{Label: "Gitee 直链更新 (ZIP)", Source: "gitee", Kind: "zip", URL: ts.URL + "/goi-duel.zip", SHA256: "abc123"},
+				},
+			})
+		default:
+			apiHit = true
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	cfg, _ := s.LoadConfig()
+	cfg.UpdateSource = "custom"
+	cfg.UpdateFallback = false
+	cfg.UseReleasesApiFallback = true
+	cfg.CustomAppManifestUrl = ts.URL + "/manifests/app.json"
+	cfg.GiteeRepo = ts.URL + "/o/r"
+	_, _ = s.SaveConfig(cfg)
+
+	res := s.CheckAppUpdate(cfg)
+	if !res.OK || len(res.Downloads) != 1 || res.Downloads[0].Label != "Gitee 直链更新 (ZIP)" {
+		t.Fatalf("unexpected manifest-authoritative result: %+v", res)
+	}
+	if apiHit {
+		t.Fatalf("expected Releases API not called when manifest already has downloads")
+	}
+}
+
 func TestConfigMigrationAndVocabSilentGuard(t *testing.T) {
 	// Old config without configVersion should enable SilentVocabUpdate once.
 	old := Config{SilentVocabUpdate: false, ConfigVersion: 0}
