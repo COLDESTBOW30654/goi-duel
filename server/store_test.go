@@ -507,3 +507,136 @@ func TestConfigMigrationAndVocabSilentGuard(t *testing.T) {
 		t.Fatalf("expected progress 55, got %s", recP.Body.String())
 	}
 }
+
+func TestApplyErrorReadAndClear(t *testing.T) {
+	s, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	if got := s.ReadApplyError(); got != "" {
+		t.Fatalf("expected empty apply error initially, got %q", got)
+	}
+	if err := os.MkdirAll(s.UpdateDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(s.UpdateDir(), "apply_error.log")
+	if err := os.WriteFile(logPath, []byte("\xef\xbb\xbf2026-12-31 19:00:00 file locked"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{store: s}
+	req := httptest.NewRequest(http.MethodGet, "/api/updates/status", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if !bytes.Contains(rec.Body.Bytes(), []byte(`file locked`)) {
+		t.Fatalf("expected applyError in status, got %s", rec.Body.String())
+	}
+	reqD := httptest.NewRequest(http.MethodPost, "/api/updates/apply-error/dismiss", nil)
+	recD := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recD, reqD)
+	if recD.Code != http.StatusOK || s.ReadApplyError() != "" {
+		t.Fatalf("expected apply_error.log cleared, status=%d err=%q", recD.Code, s.ReadApplyError())
+	}
+}
+
+func TestSnapshotExportImportAndZipSlip(t *testing.T) {
+	srcDir := filepath.Join(t.TempDir(), "data")
+	s1, _ := NewStore(srcDir)
+	cfg, _ := s1.LoadConfig()
+	cfg.ProgressStart = 1520
+	_, _ = s1.SaveConfig(cfg)
+	_, _ = s1.RecordMistake(1445)
+	if err := os.WriteFile(filepath.Join(srcDir, "audio", "words", "1445.mp3"), []byte("FAKE_MP3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Lightweight export excludes audio.
+	var liteBuf bytes.Buffer
+	if err := s1.ExportSnapshot(&liteBuf, false); err != nil {
+		t.Fatalf("ExportSnapshot lite: %v", err)
+	}
+	zrLite, err := zip.NewReader(bytes.NewReader(liteBuf.Bytes()), int64(liteBuf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zrLite.File {
+		if strings.HasPrefix(f.Name, "audio/") {
+			t.Fatalf("lite snapshot must exclude audio, got %s", f.Name)
+		}
+	}
+
+	// 2. Full export includes audio.
+	var fullBuf bytes.Buffer
+	if err := s1.ExportSnapshot(&fullBuf, true); err != nil {
+		t.Fatalf("ExportSnapshot full: %v", err)
+	}
+	zrFull, err := zip.NewReader(bytes.NewReader(fullBuf.Bytes()), int64(fullBuf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAudio := false
+	for _, f := range zrFull.File {
+		if f.Name == "audio/words/1445.mp3" {
+			foundAudio = true
+		}
+	}
+	if !foundAudio {
+		t.Fatalf("full snapshot should include audio/words/1445.mp3")
+	}
+
+	// 3. Import full snapshot into fresh store + verify safety backup created.
+	s2, _ := NewStore(filepath.Join(t.TempDir(), "data"))
+	res, err := s2.ImportSnapshot(bytes.NewReader(fullBuf.Bytes()), int64(fullBuf.Len()))
+	if err != nil {
+		t.Fatalf("ImportSnapshot: %v", err)
+	}
+	if !res.RestoredAudio || res.SafetyBackup == "" || res.RestoredFiles < 3 {
+		t.Fatalf("unexpected import result: %+v", res)
+	}
+	cfg2, _ := s2.LoadConfig()
+	if cfg2.ProgressStart != 1520 {
+		t.Fatalf("expected restored progressStart=1520, got %d", cfg2.ProgressStart)
+	}
+	if _, err := os.Stat(filepath.Join(s2.DataDir(), "audio", "words", "1445.mp3")); err != nil {
+		t.Fatalf("expected restored audio file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s2.DataDir(), "backups", res.SafetyBackup)); err != nil {
+		t.Fatalf("expected safety backup zip: %v", err)
+	}
+
+	// 4. Reject Zip Slip path traversal.
+	var badBuf bytes.Buffer
+	bw := zip.NewWriter(&badBuf)
+	bf, _ := bw.Create("../evil.json")
+	_, _ = bf.Write([]byte(`{}`))
+	_ = bw.Close()
+	if _, err := s2.ImportSnapshot(bytes.NewReader(badBuf.Bytes()), int64(badBuf.Len())); err == nil {
+		t.Fatalf("expected zip slip rejection")
+	}
+
+	// 5. Reject malformed core JSON.
+	var badJsonBuf bytes.Buffer
+	jw := zip.NewWriter(&badJsonBuf)
+	jf, _ := jw.Create("config.json")
+	_, _ = jf.Write([]byte(`{not valid json`))
+	_ = jw.Close()
+	if _, err := s2.ImportSnapshot(bytes.NewReader(badJsonBuf.Bytes()), int64(badJsonBuf.Len())); err == nil {
+		t.Fatalf("expected invalid config.json rejection")
+	}
+}
+
+func TestSameInstanceHealthProbe(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	otherDir := filepath.Join(t.TempDir(), "other")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "dataDir": dataDir})
+	}))
+	defer ts.Close()
+	var port int
+	parts := strings.Split(ts.URL, ":")
+	for _, ch := range parts[len(parts)-1] {
+		port = port*10 + int(ch-'0')
+	}
+	if !probeExistingInstance(port, dataDir) {
+		t.Fatalf("expected same dataDir to match existing instance")
+	}
+	if probeExistingInstance(port, otherDir) {
+		t.Fatalf("expected different dataDir not to match existing instance")
+	}
+}

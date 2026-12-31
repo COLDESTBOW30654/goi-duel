@@ -7,6 +7,9 @@ interface ResultModalProps {
   wrongCounts: [number, number];
   results: RoundItemResult[];
   roundLabel: string;
+  canNextGroup?: boolean;
+  nextGroupLabel?: string;
+  onNextGroup?: () => void;
   onAgain: () => void;
   onPracticeMistakes: (ids: number[]) => void;
   onBackHome: () => void;
@@ -18,6 +21,9 @@ export function ResultModal({
   wrongCounts,
   results,
   roundLabel,
+  canNextGroup,
+  nextGroupLabel,
+  onNextGroup,
   onAgain,
   onPracticeMistakes,
   onBackHome,
@@ -164,6 +170,12 @@ export function ResultModal({
             <IconPlay size={14} />
             再来一局
           </button>
+          {canNextGroup && onNextGroup && (
+            <button className="btn primary" onClick={onNextGroup}>
+              <IconPlay size={14} />
+              {nextGroupLabel ? `下一组开战 (${nextGroupLabel})` : "切到下一组开战"}
+            </button>
+          )}
         </div>
       </div>
     </div>

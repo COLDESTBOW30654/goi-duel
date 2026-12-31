@@ -1,33 +1,48 @@
-日语单词背诵对战 · 便携版使用说明（v2.0）
-===========================================
+語彙対決 · 日语单词对战 · 便携版使用说明
+=============================================
 
 【启动方式】
-1. 将整个 dist 文件夹复制到 D 盘或 U 盘。
+1. 将整个解压后的文件夹放到不会被还原的分区（如 D 盘或 U 盘）。
 2. 双击「日语单词对战.exe」或「打开游戏.bat」启动。
-3. 程序在本地启动服务并打开应用窗口（优先 Edge / Chrome）。
+3. 程序会在本地启动服务并打开应用窗口（优先 Edge / Chrome）。
+   重复双击同一份程序会自动打开已有窗口，避免多开抢写数据。
 
 【数据目录】
 所有运行数据均保存于程序同级目录的 data/ 中：
-  data/config.json      程序设置、进度指针、洗牌袋与更新源配置
-  data/vocab.json       自定义或更新后的词库
-  data/vocab_meta.json  词库版本号与更新记录
-  data/backups/         词库历史备份（最多保留 10 份）
-  data/mistakes.json    错题本
-  data/audio/bgm/       自选背景音乐
-  data/audio/words/     离线日语词音 <序号>.mp3（已预置 1412–1471）
-  data/sfx/<packId>/    音效包目录
+  data/config.json        程序设置、进度指针、洗牌袋与更新源配置
+  data/vocab.json         自定义或更新后的词库
+  data/vocab_meta.json    词库版本号与更新记录
+  data/update_state.json  更新检查、公告缓存与暂存状态
+  data/backups/           词库与快照历史备份（自动创建）
+  data/mistakes.json      错题本
+  data/audio/bgm/         自选背景音乐
+  data/audio/words/       离线日语词音 <序号>.mp3
+  data/sfx/<packId>/      自定义音效包目录
+  update/                 应用更新暂存目录（失败时查看 apply_error.log）
 
 【快捷键】
 - 藍方（左侧）：A / S / D / F（备用 1 / 2 / 3 / 4）
 - 紅方（右侧）：J / K / L / ;（备用 7 / 8 / 9 / 0）
 - 空格 Space：暂停 / 继续
+- Esc：关闭当前弹窗（强制更新弹窗除外）
 
 【离线日语朗读】
 - 优先播放 data/audio/words/<id>.mp3，缺失时回退系统 ja-JP 语音。
-- 如需补全全部 1999 词，在源码目录运行：python scripts/gen_tts.py --all
+- 如需补全全部 1999 词离线语音，在源码目录运行：python scripts/gen_tts.py --all
 
-【音效包】
-- 「设置 → 音效包」支持切换「王者原声」「和风清韵（合成）」以及新建/上传自定义音效包。
+【背景音乐与音效包】
+- 默认内置已授权背景音乐与合成音效包「和风清韵」。
+- 「设置 → 背景音乐」支持导入本地音乐；关闭音乐时不会预加载音频。
+- 「设置 → 音效包」支持新建自定义音效包或将音效放入 data/sfx/<packId>/。
 
-【多源更新】
-- 「设置 → 更新源」默认指向 COLDESTBOW30654/goi-duel（Gitee 优先，可回退 Gitea / GitHub）。
+【数据快照备份与迁移】
+- 在「设置 → 常规与朗读」点击「导出快照」可导出 data/ 快照 .zip（默认仅含核心 JSON，可勾选包含音频与音效包）。
+- 点击「从快照恢复」前会自动备份当前核心数据到 data/backups/。
+
+【更新与无损升级】
+- 「设置 → 更新源」默认顺序：
+  - Gitee：https://gitee.com/coldestbow30654/goi-duel
+  - 自建 Gitea：https://git.blym.top/COLDESTBOW30654/goi-duel
+  - GitHub：https://github.com/COLDESTBOW30654/goi-duel
+- 发行包不含 data/ 目录。应用内更新或手动解压覆盖旧程序文件，均不会丢失 data/ 数据。
+- 默认开启词库静默更新（可在设置中关闭）；若在对战中完成词库更新，将在本局结束返回首页后自动生效。

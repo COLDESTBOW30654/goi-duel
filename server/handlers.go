@@ -64,6 +64,7 @@ func (srv *Server) Handler() http.Handler {
 	// Multi-mirror updates, releases, announcements & changelog
 	mux.HandleFunc("GET /api/updates/status", srv.handleGetUpdateStatus)
 	mux.HandleFunc("GET /api/updates/progress", srv.handleGetUpdateProgress)
+	mux.HandleFunc("POST /api/updates/apply-error/dismiss", srv.handleDismissApplyError)
 	mux.HandleFunc("POST /api/updates/bootstrap", srv.handleBootstrapUpdates)
 	mux.HandleFunc("POST /api/update/check", srv.handleCheckAppUpdate)
 	mux.HandleFunc("POST /api/update/stage", srv.handleStageAppUpdate)
@@ -74,6 +75,10 @@ func (srv *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/changelog", srv.handleGetChangelog)
 	mux.HandleFunc("POST /api/vocab/update/check", srv.handleCheckVocabUpdate)
 	mux.HandleFunc("POST /api/vocab/update/apply", srv.handleApplyVocabUpdate)
+
+	// Data snapshot export & import
+	mux.HandleFunc("GET /api/snapshot/export", srv.handleExportSnapshot)
+	mux.HandleFunc("POST /api/snapshot/import", srv.handleImportSnapshot)
 
 	// Mistakes
 	mux.HandleFunc("GET /api/mistakes", srv.handleGetMistakes)
@@ -326,7 +331,73 @@ func (srv *Server) handleGetUpdateStatus(w http.ResponseWriter, _ *http.Request)
 		"currentVersion": AppVersion,
 		"state":          st,
 		"sources":        srv.store.ResolveSources(cfg),
+		"applyError":     srv.store.ReadApplyError(),
 	})
+}
+
+func (srv *Server) handleDismissApplyError(w http.ResponseWriter, _ *http.Request) {
+	if err := srv.store.ClearApplyError(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (srv *Server) handleExportSnapshot(w http.ResponseWriter, r *http.Request) {
+	includeAudio := r.URL.Query().Get("includeAudio") == "1" || strings.EqualFold(r.URL.Query().Get("includeAudio"), "true")
+	filename := fmt.Sprintf("goi-duel-data-%s.zip", time.Now().Format("20060102-1504"))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Cache-Control", "no-store")
+	if err := srv.store.ExportSnapshot(w, includeAudio); err != nil {
+		writeErr(w, http.StatusInternalServerError, "导出快照失败: "+err.Error())
+	}
+}
+
+func (srv *Server) handleImportSnapshot(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(MaxSnapshotBytes); err != nil {
+		writeErr(w, http.StatusBadRequest, "解析快照上传失败: "+err.Error())
+		return
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "缺少快照文件")
+		return
+	}
+	defer file.Close()
+
+	tmp, err := os.CreateTemp("", "goi-snapshot-*.zip")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	written, err := io.Copy(tmp, io.LimitReader(file, MaxSnapshotBytes+1))
+	_ = tmp.Close()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取快照失败: "+err.Error())
+		return
+	}
+	if written > MaxSnapshotBytes {
+		writeErr(w, http.StatusBadRequest, "快照超过 256MB 限制")
+		return
+	}
+	rf, err := os.Open(tmpPath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rf.Close()
+
+	res, err := srv.store.ImportSnapshot(rf, written)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = hdr
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (srv *Server) handleCheckAppUpdate(w http.ResponseWriter, _ *http.Request) {
@@ -505,11 +576,12 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 	})
 
 	appRes := srv.store.checkAppUpdateWithTimeout(cfg, bootTimeout)
-	annItems, annUpdatedAt, _, annErr := srv.store.RefreshAnnouncements(cfg)
-	_, _, _ = srv.store.RefreshChangelog(cfg)
+	annItems, annUpdatedAt, _, annErr := srv.store.RefreshAnnouncementsWithTimeout(cfg, bootTimeout)
+	_, _, _ = srv.store.RefreshChangelogWithTimeout(cfg, bootTimeout)
 
 	vocabUpdated := false
 	vocabVersion := ""
+	vocabError := ""
 	var updatedWords []VocabEntry
 	var updatedMeta *VocabMeta
 	st := srv.store.LoadUpdateState()
@@ -519,30 +591,35 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 	}
 
 	if cfg.SilentVocabUpdate {
-		if m, src, vBytes, err := srv.fetchVocabManifestAndData(cfg); err == nil &&
-			m.SilentEligible &&
-			sha256Re.MatchString(strings.ToLower(strings.TrimSpace(m.SHA256))) &&
-			m.VocabVersion != "" &&
-			m.VocabVersion != lastAppliedRemote {
-			srv.store.SetProgress(UpdateProgress{
-				Active:        true,
-				Stage:         "vocab_updating",
-				Message:       fmt.Sprintf("正在静默更新词库 %s…", m.VocabVersion),
-				TargetVersion: m.VocabVersion,
-			})
-			if _, meta, err := srv.store.ApplyImport(vBytes, "json", "merge", "silent:"+src.Source, m.VocabVersion); err == nil {
-				vocabUpdated = true
-				vocabVersion = meta.VocabVersion
-				updatedWords, _, _ = srv.store.LoadVocab()
-				mCopy := meta
-				updatedMeta = &mCopy
-				srv.store.mu.Lock()
-				st2 := srv.store.loadUpdateStateLocked()
-				st2.LastAppliedRemoteVocabVersion = m.VocabVersion
-				_ = writeJSONAtomic(srv.store.updateStatePath(), st2)
-				st = st2
-				srv.store.mu.Unlock()
+		if m, src, vBytes, err := srv.fetchVocabManifestAndDataWithTimeout(cfg, bootTimeout); err == nil {
+			if m.SilentEligible &&
+				sha256Re.MatchString(strings.ToLower(strings.TrimSpace(m.SHA256))) &&
+				m.VocabVersion != "" &&
+				m.VocabVersion != lastAppliedRemote {
+				srv.store.SetProgress(UpdateProgress{
+					Active:        true,
+					Stage:         "vocab_updating",
+					Message:       fmt.Sprintf("正在静默更新词库 %s…", m.VocabVersion),
+					TargetVersion: m.VocabVersion,
+				})
+				if _, meta, err := srv.store.ApplyImport(vBytes, "json", "merge", "silent:"+src.Source, m.VocabVersion); err == nil {
+					vocabUpdated = true
+					vocabVersion = meta.VocabVersion
+					updatedWords, _, _ = srv.store.LoadVocab()
+					mCopy := meta
+					updatedMeta = &mCopy
+					srv.store.mu.Lock()
+					st2 := srv.store.loadUpdateStateLocked()
+					st2.LastAppliedRemoteVocabVersion = m.VocabVersion
+					_ = writeJSONAtomic(srv.store.updateStatePath(), st2)
+					st = st2
+					srv.store.mu.Unlock()
+				} else {
+					vocabError = "词库静默更新写入失败：" + err.Error()
+				}
 			}
+		} else {
+			vocabError = "词库静默检查失败：" + err.Error()
 		}
 	}
 
@@ -567,6 +644,12 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 			TargetVersion: vocabVersion,
 			Percent:       100,
 		})
+	} else if vocabError != "" && appRes.OK {
+		srv.store.SetProgress(UpdateProgress{
+			Active:  false,
+			Stage:   "error",
+			Message: vocabError,
+		})
 	} else {
 		srv.store.SetProgress(UpdateProgress{Active: false, Stage: "idle", Message: ""})
 	}
@@ -578,6 +661,8 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 		"sources":       srv.store.ResolveSources(cfg),
 		"vocabUpdated":  vocabUpdated,
 		"vocabVersion":  vocabVersion,
+		"vocabError":    vocabError,
+		"applyError":    srv.store.ReadApplyError(),
 		"annRefreshed":  annErr == nil,
 		"announcements": annItems,
 		"annUpdatedAt":  annUpdatedAt,
@@ -590,13 +675,17 @@ func (srv *Server) handleBootstrapUpdates(w http.ResponseWriter, _ *http.Request
 }
 
 func (srv *Server) fetchVocabManifestAndData(cfg Config) (*VocabManifest, MirrorCandidate, []byte, error) {
+	return srv.fetchVocabManifestAndDataWithTimeout(cfg, 0)
+}
+
+func (srv *Server) fetchVocabManifestAndDataWithTimeout(cfg Config, timeout time.Duration) (*VocabManifest, MirrorCandidate, []byte, error) {
 	cands := srv.store.UpdateCandidates(cfg, "vocab")
 	if len(cands) == 0 {
 		return nil, MirrorCandidate{}, nil, errors.New("未配置更新源")
 	}
 	var errs []string
 	for _, c := range cands {
-		raw, err := srv.store.fetchURL(c.URL, 1<<20, true)
+		raw, err := srv.store.fetchURLWithTimeout(c.URL, 1<<20, true, timeout)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Source, err))
 			continue
@@ -627,7 +716,7 @@ func (srv *Server) fetchVocabManifestAndData(cfg Config) (*VocabManifest, Mirror
 			errs = append(errs, fmt.Sprintf("%s: 清单缺少词库文件地址", c.Source))
 			continue
 		}
-		vBytes, err := srv.store.fetchURL(dataURL, 15<<20, true)
+		vBytes, err := srv.store.fetchURLWithTimeout(dataURL, 15<<20, true, timeout)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s 词库下载失败: %v", c.Source, err))
 			continue

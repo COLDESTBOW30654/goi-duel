@@ -734,6 +734,26 @@ func (s *Store) UpdateDir() string {
 	return filepath.Join(filepath.Dir(s.dataDir), "update")
 }
 
+func (s *Store) applyErrorLogPath() string {
+	return filepath.Join(s.UpdateDir(), "apply_error.log")
+}
+
+func (s *Store) ReadApplyError() string {
+	raw, err := os.ReadFile(s.applyErrorLogPath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+}
+
+func (s *Store) ClearApplyError() error {
+	err := os.Remove(s.applyErrorLogPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func (s *Store) ClearStagedLocked(st *UpdateState) {
 	if st.StagedPath != "" {
 		_ = os.Remove(st.StagedPath)
@@ -1114,13 +1134,17 @@ func extractReleaseZip(zipPath, updateDir, outExePath string) (string, error) {
 // --- Announcements & Changelog ---
 
 func (s *Store) RefreshAnnouncements(cfg Config) ([]AnnouncementItem, string, string, error) {
+	return s.RefreshAnnouncementsWithTimeout(cfg, 0)
+}
+
+func (s *Store) RefreshAnnouncementsWithTimeout(cfg Config, timeout time.Duration) ([]AnnouncementItem, string, string, error) {
 	cands := s.UpdateCandidates(cfg, "announcements")
 	if len(cands) == 0 {
 		return nil, "", "", errors.New("未配置更新源")
 	}
 	var errs []string
 	for _, c := range cands {
-		raw, err := s.fetchURL(c.URL, 1<<20, true)
+		raw, err := s.fetchURLWithTimeout(c.URL, 1<<20, true, timeout)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Source, err))
 			continue
@@ -1172,9 +1196,13 @@ func parseChangelogMarkdown(md string) []ChangelogEntry {
 }
 
 func (s *Store) RefreshChangelog(cfg Config) ([]ChangelogEntry, string, error) {
+	return s.RefreshChangelogWithTimeout(cfg, 0)
+}
+
+func (s *Store) RefreshChangelogWithTimeout(cfg Config, timeout time.Duration) ([]ChangelogEntry, string, error) {
 	cands := s.UpdateCandidates(cfg, "changelog")
 	for _, c := range cands {
-		raw, err := s.fetchURL(c.URL, 1<<20, true)
+		raw, err := s.fetchURLWithTimeout(c.URL, 1<<20, true, timeout)
 		if err != nil {
 			continue
 		}

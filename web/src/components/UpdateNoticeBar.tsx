@@ -4,9 +4,11 @@ interface UpdateNoticeBarProps {
   progress: UpdateProgress | null;
   pendingVocabVersion: string | null;
   stagedVersion: string | null;
+  applyError: string;
   restarting: boolean;
   onRefreshVocabNow: () => void;
   onApplyRestart: () => void;
+  onDismissApplyError: () => void;
   onDismiss: () => void;
 }
 
@@ -14,9 +16,11 @@ export function UpdateNoticeBar({
   progress,
   pendingVocabVersion,
   stagedVersion,
+  applyError,
   restarting,
   onRefreshVocabNow,
   onApplyRestart,
+  onDismissApplyError,
   onDismiss,
 }: UpdateNoticeBarProps) {
   if (restarting) {
@@ -47,14 +51,17 @@ export function UpdateNoticeBar({
   const showActive = progress && progress.active && progress.stage !== "idle";
   const showPendingVocab = !!pendingVocabVersion;
   const showStaged = !showActive && !!stagedVersion;
-  const showErr = !showActive && progress?.stage === "error";
+  const showApplyErr = !showActive && !!applyError;
+  const showErr = !showActive && !showApplyErr && progress?.stage === "error";
 
-  if (!showActive && !showPendingVocab && !showStaged && !showErr) {
+  if (!showActive && !showPendingVocab && !showStaged && !showApplyErr && !showErr) {
     return null;
   }
 
   return (
-    <div className={`goi-update-pill ${showErr ? "is-error" : showPendingVocab || showStaged ? "is-ready" : ""}`}>
+    <div
+      className={`goi-update-pill ${showErr || showApplyErr ? "is-error" : showPendingVocab || showStaged ? "is-ready" : ""}`}
+    >
       {showActive && (
         <>
           <div style={{ fontWeight: 800, fontSize: 12 }}>{progress.message || "正在更新…"}</div>
@@ -87,6 +94,17 @@ export function UpdateNoticeBar({
           </span>
           <button className="btn sm primary" onClick={onApplyRestart}>
             重启更新
+          </button>
+        </div>
+      )}
+
+      {showApplyErr && (
+        <div className="flex-row">
+          <span style={{ fontSize: 12, color: "var(--shu)" }}>
+            上次更新替换失败：{applyError}
+          </span>
+          <button className="btn sm subtle" onClick={onDismissApplyError}>
+            关闭
           </button>
         </div>
       )}

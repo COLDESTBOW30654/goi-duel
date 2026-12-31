@@ -35,6 +35,7 @@ interface SettingsModalProps {
   onBgmTracksChange: (tracks: BgmTrack[]) => void;
   onNextBgm: () => void;
   onSfxPacksChange: (packs: SfxPack[]) => void;
+  onSnapshotRestored: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -54,19 +55,43 @@ export function SettingsModal({
   onBgmTracksChange,
   onNextBgm,
   onSfxPacksChange,
+  onSnapshotRestored,
   onToast,
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
   const [newPackId, setNewPackId] = useState("");
   const [newPackName, setNewPackName] = useState("");
+  const [includeAudioSnapshot, setIncludeAudioSnapshot] = useState(false);
   const [appUpdateRes, setAppUpdateRes] = useState<AppUpdateCheckResult | null>(
     updateState?.lastAppCheck || null,
   );
   const [busy, setBusy] = useState(false);
 
   const bgmFileRef = useRef<HTMLInputElement | null>(null);
+  const snapshotFileRef = useRef<HTMLInputElement | null>(null);
   const activePack = sfxPacks.find((p) => p.id === cfg.activeSfxPack) || sfxPacks[0];
+
+  const handleImportSnapshot = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    if (!window.confirm(`确定从「${file.name}」恢复数据吗？恢复前会自动备份当前核心数据。`)) {
+      if (snapshotFileRef.current) snapshotFileRef.current.value = "";
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.importSnapshot(file);
+      onSnapshotRestored();
+      const backupNote = res.safetyBackup ? `（已自动备份 ${res.safetyBackup}）` : "";
+      onToast(`已恢复 ${res.restoredFiles} 个文件${backupNote}`);
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "快照恢复失败");
+    } finally {
+      if (snapshotFileRef.current) snapshotFileRef.current.value = "";
+      setBusy(false);
+    }
+  };
 
   const handleUploadBgm = async (files: FileList | null) => {
     if (!files || !files.length) return;
@@ -317,6 +342,59 @@ export function SettingsModal({
                 <br />
                 <code>python scripts/gen_tts.py --all</code>
               </p>
+
+              <div
+                style={{
+                  border: "1.5px solid var(--ink)",
+                  borderRadius: 4,
+                  padding: "12px 14px",
+                  background: "var(--washi)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                  marginTop: 6,
+                }}
+              >
+                <div className="section-label">数据快照备份与迁移</div>
+                <div className="flex-row" style={{ flexWrap: "wrap", gap: 10 }}>
+                  <label className="flex-row muted-note" style={{ cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={includeAudioSnapshot}
+                      onChange={(e) => setIncludeAudioSnapshot(e.target.checked)}
+                    />
+                    同时包含自定义音频与音效包
+                  </label>
+                  <div className="spacer" />
+                  <a
+                    className="btn sm"
+                    href={api.exportSnapshotUrl(includeAudioSnapshot)}
+                    download
+                    style={{ textDecoration: "none" }}
+                  >
+                    <IconDownload size={14} />
+                    导出快照
+                  </a>
+                  <input
+                    ref={snapshotFileRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    style={{ display: "none" }}
+                    onChange={(e) => void handleImportSnapshot(e.target.files)}
+                  />
+                  <button
+                    className="btn sm primary"
+                    disabled={busy}
+                    onClick={() => snapshotFileRef.current?.click()}
+                  >
+                    <IconUpload size={14} />
+                    从快照恢复
+                  </button>
+                </div>
+                <div className="muted-note" style={{ fontSize: 12 }}>
+                  默认仅打包配置、词库、错题本与更新状态；恢复前自动备份至 <code>data/backups/</code>。
+                </div>
+              </div>
             </div>
           )}
 

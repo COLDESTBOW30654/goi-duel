@@ -40,6 +40,7 @@ export function App() {
   const [loadErr, setLoadErr] = useState("");
 
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [applyError, setApplyError] = useState("");
   const [resolvedSources, setResolvedSources] = useState<ResolvedSourceURLs[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annUpdatedAt, setAnnUpdatedAt] = useState("");
@@ -68,9 +69,8 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(""), 2600);
   }, []);
 
-  // Load initial state from backend
-  useEffect(() => {
-    Promise.all([
+  const reloadAllState = useCallback(() => {
+    return Promise.all([
       api.getConfig(),
       api.getVocab(),
       api.getMistakes(),
@@ -78,27 +78,32 @@ export function App() {
       api.listSfxPacks(),
       api.getVersion(),
       api.getUpdateStatus(),
-    ])
-      .then(([c, v, m, bgm, sfx, ver, uStat]) => {
-        setCfg(c);
-        setVocab(v.words);
-        setVocabMeta(v.meta);
-        setMistakes(m);
-        setBgmTracks(bgm);
-        setSfxPacks(sfx);
-        setVersion(ver);
-        setUpdateState(uStat.state);
-        setResolvedSources(uStat.sources || []);
-        setAnnouncements(uStat.state.announcements || []);
-        setAnnUpdatedAt(uStat.state.annUpdatedAt || "");
-        setChangelog(uStat.state.changelog || []);
-        audioEngine.setBgmTracks(bgm, c.bgmEnabled);
-        setCurrentBgmName(bgm[0]?.name || "");
-      })
-      .catch((e) => {
-        setLoadErr(e instanceof Error ? e.message : "无法连接到本地服务");
-      });
+    ]).then(([c, v, m, bgm, sfx, ver, uStat]) => {
+      setCfg(c);
+      setVocab(v.words);
+      setVocabMeta(v.meta);
+      setMistakes(m);
+      setBgmTracks(bgm);
+      setSfxPacks(sfx);
+      setVersion(ver);
+      setUpdateState(uStat.state);
+      setApplyError(uStat.applyError || "");
+      setResolvedSources(uStat.sources || []);
+      setAnnouncements(uStat.state.announcements || []);
+      setAnnUpdatedAt(uStat.state.annUpdatedAt || "");
+      setChangelog(uStat.state.changelog || []);
+      audioEngine.clearSfxCache();
+      audioEngine.setBgmTracks(bgm, c.bgmEnabled);
+      setCurrentBgmName(bgm[0]?.name || "");
+    });
   }, []);
+
+  // Load initial state from backend
+  useEffect(() => {
+    reloadAllState().catch((e) => {
+      setLoadErr(e instanceof Error ? e.message : "无法连接到本地服务");
+    });
+  }, [reloadAllState]);
 
   const startProgressPolling = useCallback(() => {
     if (progressPollRef.current !== null) return;
@@ -166,6 +171,7 @@ export function App() {
         stopProgressPolling();
         setUpdateProgress(null);
         setUpdateState(res.state);
+        if (typeof res.applyError === "string") setApplyError(res.applyError);
         if (res.sources) setResolvedSources(res.sources);
         if (res.announcements) setAnnouncements(res.announcements);
         else if (res.state.announcements) setAnnouncements(res.state.announcements);
@@ -184,6 +190,9 @@ export function App() {
             pendingVocabRef.current = { words: res.words, meta: res.meta };
             setPendingVocabVer(res.meta.vocabVersion);
           }
+        } else if (res.vocabError && res.appCheck?.ok) {
+          setUpdateProgress({ active: false, stage: "error", message: res.vocabError });
+          showToast(res.vocabError);
         } else if (res.appCheck?.superseded) {
           showToast(`发现更新版本 v${res.appCheck.latestVersion}，已清除旧暂存`);
         } else if (res.state.stagedVersion && !res.appCheck?.isForced) {
@@ -299,17 +308,18 @@ export function App() {
   }, [battle.phase, showToast]);
 
   const startBattle = useCallback(
-    (overrideWordIds?: number[], labelOverride?: string) => {
-      if (!cfg) return;
-      const built = buildRound(vocab, mistakes, cfg, overrideWordIds);
+    (overrideWordIds?: number[], labelOverride?: string, cfgOverride?: AppConfig) => {
+      const activeCfg = cfgOverride || cfg;
+      if (!activeCfg) return;
+      const built = buildRound(vocab, mistakes, activeCfg, overrideWordIds);
       if (!built.questions.length) {
         showToast("当前范围下没有可用单词");
         return;
       }
-      const nextCfg: AppConfig = { ...cfg, shuffleBags: built.nextBags };
+      const nextCfg: AppConfig = { ...activeCfg, shuffleBags: built.nextBags };
       persistCfg(nextCfg, true);
       const maxId = vocab.reduce((m, w) => (w.disabled ? m : Math.max(m, w.id)), 1);
-      const label = labelOverride || computeRangeBounds(cfg, maxId).label;
+      const label = labelOverride || computeRangeBounds(activeCfg, maxId).label;
       setShowMistakes(false);
       setShowVocab(false);
       setShowSettings(false);
@@ -318,6 +328,28 @@ export function App() {
     },
     [battle, cfg, mistakes, persistCfg, showToast, vocab],
   );
+
+  const maxVocabId = useMemo(
+    () => vocab.reduce((m, w) => (w.disabled ? m : Math.max(m, w.id)), 1),
+    [vocab],
+  );
+  const canNextGroup =
+    cfg?.rangeMode === "current" && cfg.progressStart + cfg.groupSize <= maxVocabId;
+  const nextGroupStart = cfg ? cfg.progressStart + cfg.groupSize : 1;
+  const nextGroupEnd = cfg ? Math.min(maxVocabId, nextGroupStart + cfg.groupSize - 1) : 1;
+  const nextGroupLabel = canNextGroup ? `${nextGroupStart}–${nextGroupEnd}` : "";
+  const handleNextGroupStart = useCallback(() => {
+    if (!cfg || !canNextGroup) return;
+    const nextCfg: AppConfig = { ...cfg, progressStart: nextGroupStart, rangeMode: "current" };
+    startBattle(undefined, undefined, nextCfg);
+  }, [canNextGroup, cfg, nextGroupStart, startBattle]);
+
+  const handleDismissApplyError = useCallback(() => {
+    api
+      .dismissApplyError()
+      .then(() => setApplyError(""))
+      .catch(() => showToast("清除错误日志失败"));
+  }, [showToast]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -505,6 +537,9 @@ export function App() {
           wrongCounts={battle.wrongCounts}
           results={battle.results}
           roundLabel={battle.roundLabel}
+          canNextGroup={canNextGroup}
+          nextGroupLabel={nextGroupLabel}
+          onNextGroup={handleNextGroupStart}
           onAgain={() => startBattle()}
           onPracticeMistakes={(ids) => startBattle(ids, `本轮错题专练 (${ids.length} 词)`)}
           onBackHome={battle.backToHome}
@@ -578,6 +613,9 @@ export function App() {
             audioEngine.clearSfxCache();
             setSfxPacks(packs);
           }}
+          onSnapshotRestored={() => {
+            void reloadAllState();
+          }}
           onToast={showToast}
           onClose={() => setShowSettings(false)}
         />
@@ -585,7 +623,7 @@ export function App() {
 
       {isForcedUpdate && updateState && (
         <ForceUpdateModal
-          currentVersion={version?.version || "2.2.0"}
+          currentVersion={version?.version || "2.2.1"}
           state={updateState}
           result={(updateState.lastAppCheck as AppUpdateCheckResult) || null}
           busy={forceBusy}
@@ -600,9 +638,11 @@ export function App() {
         progress={updateProgress}
         pendingVocabVersion={pendingVocabVer}
         stagedVersion={updateState?.stagedVersion || null}
+        applyError={applyError}
         restarting={restarting}
         onRefreshVocabNow={() => battle.backToHome()}
         onApplyRestart={() => void handleForceApply()}
+        onDismissApplyError={handleDismissApplyError}
         onDismiss={() => setUpdateProgress(null)}
       />
 

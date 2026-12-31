@@ -10,6 +10,7 @@ import type {
   MistakeEntry,
   ResolvedSourceURLs,
   SfxPack,
+  SnapshotImportResult,
   UpdateProgress,
   UpdateState,
   VersionInfo,
@@ -76,9 +77,24 @@ export const api = {
     ),
 
   getUpdateStatus: () =>
-    reqJSON<{ currentVersion: string; state: UpdateState; sources: ResolvedSourceURLs[] }>(
-      "/api/updates/status",
-    ),
+    reqJSON<{
+      currentVersion: string;
+      state: UpdateState;
+      sources: ResolvedSourceURLs[];
+      applyError?: string;
+    }>("/api/updates/status"),
+  dismissApplyError: () =>
+    reqJSON<{ ok: boolean }>("/api/updates/apply-error/dismiss", { method: "POST" }),
+  exportSnapshotUrl: (includeAudio: boolean) =>
+    `/api/snapshot/export?includeAudio=${includeAudio ? "1" : "0"}`,
+  importSnapshot: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return reqJSON<SnapshotImportResult>("/api/snapshot/import", {
+      method: "POST",
+      body: fd,
+    });
+  },
   bootstrapUpdates: () =>
     reqJSON<BootstrapUpdatesResponse>("/api/updates/bootstrap", { method: "POST" }),
   checkAppUpdate: () =>

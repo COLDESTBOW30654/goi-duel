@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -10,9 +11,46 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"time"
 )
+
+func isSamePath(a, b string) bool {
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if absA, err := filepath.Abs(ca); err == nil {
+		ca = absA
+	}
+	if absB, err := filepath.Abs(cb); err == nil {
+		cb = absB
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+func probeExistingInstance(port int, dataDir string) bool {
+	client := &http.Client{Timeout: 600 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var h struct {
+		OK      bool   `json:"ok"`
+		DataDir string `json:"dataDir"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil {
+		return false
+	}
+	return h.OK && h.DataDir != "" && isSamePath(h.DataDir, dataDir)
+}
 
 func main() {
 	noOpen := flag.Bool("no-open", false, "do not launch browser window automatically")
@@ -36,6 +74,14 @@ func main() {
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *portFlag))
 	if err != nil {
+		if probeExistingInstance(*portFlag, dataDir) {
+			url := fmt.Sprintf("http://127.0.0.1:%d/", *portFlag)
+			fmt.Printf("jp-word-battle is already running on %s (data=%s)\n", url, dataDir)
+			if !*noOpen {
+				openAppWindow(url)
+			}
+			return
+		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			log.Fatalf("listen: %v", err)

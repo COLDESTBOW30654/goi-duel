@@ -224,6 +224,13 @@ export interface UpdateState {
   changelog?: ChangelogEntry[];
 }
 
+export interface SnapshotImportResult {
+  restoredFiles: number;
+  restoredAudio: boolean;
+  safetyBackup?: string;
+  manifestCreated?: string;
+}
+
 export interface BootstrapUpdatesResponse {
   skipped: boolean;
   appCheck?: AppUpdateCheckResult;
@@ -231,6 +238,8 @@ export interface BootstrapUpdatesResponse {
   sources: ResolvedSourceURLs[];
   vocabUpdated?: boolean;
   vocabVersion?: string;
+  vocabError?: string;
+  applyError?: string;
   words?: VocabEntry[];
   meta?: VocabMeta;
   annRefreshed?: boolean;

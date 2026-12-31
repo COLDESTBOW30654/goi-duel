@@ -53,6 +53,10 @@ export class AudioEngine {
     this.bgmEnabled = enabled;
     this.bgmVol = Math.max(0, Math.min(1, vol));
     this.bgmDucking = ducking;
+    if (enabled && this.bgmTracks.length > 0 && (!this.bgmAudio || !this.bgmAudio.src)) {
+      this.loadBgmAt(this.bgmIndex, true);
+      return;
+    }
     if (this.bgmAudio) {
       this.bgmAudio.volume = this.currentBgmVol();
       if (enabled && this.bgmAudio.src) {
@@ -72,10 +76,14 @@ export class AudioEngine {
     }
     const found = prevId ? tracks.findIndex((t) => t.id === prevId) : 0;
     this.bgmIndex = found >= 0 ? found : 0;
-    if (!this.bgmAudio) {
-      this.loadBgmAt(this.bgmIndex, autoplay);
-    } else if (prevId !== tracks[this.bgmIndex].id) {
-      this.loadBgmAt(this.bgmIndex, autoplay);
+    if (autoplay) {
+      if (!this.bgmAudio || prevId !== tracks[this.bgmIndex].id || !this.bgmAudio.src) {
+        this.loadBgmAt(this.bgmIndex, true);
+      }
+    } else if (this.bgmAudio && prevId !== tracks[this.bgmIndex].id) {
+      // Drop stale source without initiating a preload while music is off.
+      this.bgmAudio.pause();
+      this.bgmAudio.removeAttribute("src");
     }
   }
 

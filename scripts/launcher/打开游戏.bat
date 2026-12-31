@@ -1,9 +1,2 @@
 @echo off
-chcp 65001 >nul
-cd /d "%~dp0"
-if exist "日语单词对战.exe" (
-  start "" "%~dp0日语单词对战.exe"
-) else (
-  echo 未找到 日语单词对战.exe，请先检查便携包是否完整。
-  pause
-)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$dir = [System.IO.Path]::GetDirectoryName('%~f0'); $exe = Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File | Select-Object -First 1; if ($exe) { Start-Process -FilePath $exe.FullName -WorkingDirectory $dir } else { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Executable not found in folder.', 'goi-duel') }"
