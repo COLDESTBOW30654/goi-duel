@@ -1,0 +1,39 @@
+:root {
+  /* 和纸与墨色令牌 */
+  --washi: #f6f1e7;
+  --washi-deep: #ece4d3;
+  --paper: #fcf9f2;
+  --ink: #1c1f24;
+  --ink-soft: #3d4045;
+  --ink-muted: #666156;
+  --rule: #d1c7b4;
+  --rule-strong: #a89c86;
+
+  /* 蓝红双阵营（靛蓝・朱红） */
+  --ai: #1d4e7a;
+  --ai-deep: #133657;
+  --ai-tint: #e7eff6;
+  --ai-line: #8aaac8;
+
+  --shu: #c23b32;
+  --shu-deep: #8e241d;
+  --shu-tint: #f9ebe9;
+  --shu-line: #d9918b;
+
+  /* 状态与点缀 */
+  --take: #266a4a;
+  --take-tint: #e5f2eb;
+  --ochre: #b67b1f;
+  --ochre-tint: #f6eddc;
+
+  /* 字体 */
+  --font-sans: "Yu Gothic", "Meiryo", "Hiragino Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "STSong", "SimSun", Georgia, serif;
+
+  /* 阴影与圆角（硬边墨印风，无霓虹发光） */
+  --shadow-sm: 2px 2px 0 var(--ink);
+  --shadow-md: 4px 4px 0 var(--ink);
+  --shadow-lg: 6px 6px 0 var(--ink);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}

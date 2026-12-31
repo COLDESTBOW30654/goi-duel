@@ -1,0 +1,7 @@
+{
+  "version": "2.0.0",
+  "releaseDate": "2026-12-31",
+  "notes": "全面重构：移除抽人与排行榜，改为 Go 便携后端 + React 和纸墨印界面，支持 D 盘/运行分区持久化、错题本、词库增量更新、多音效包与离线日语语音。",
+  "downloadUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+  "sha256": ""
+}
