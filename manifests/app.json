@@ -1,10 +1,10 @@
 {
   "version": "2.2.4",
-  "minVersion": "2.2.0",
-  "forceUpdate": false,
+  "minVersion": "2.2.4",
+  "forceUpdate": true,
   "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "自更新改为 Go 原生 -apply-update 模式（零 PowerShell 依赖，降低 Defender 误报），构建保留 Go 符号表并嵌入正规 Windows 版本信息、清单与「語」朱印图标。",
+  "notes": "自更新改为 Go 原生 -apply-update 模式（零 PowerShell 依赖，降低 Defender 误报），构建保留 Go 符号表并嵌入正规 Windows 版本信息、清单与「語」朱印图标。低于 v2.2.4 的旧版本请更新后继续使用。",
   "changelog": [
     {
       "version": "2.2.4",
