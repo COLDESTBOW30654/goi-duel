@@ -359,6 +359,26 @@ func TestFetchLatestReleaseSkipsSourceArchives(t *testing.T) {
 	if zipCount != 1 {
 		t.Fatalf("expected exactly 1 zip asset (source archive skipped), got %d: %+v", zipCount, opts)
 	}
+
+	// Ensure Releases API tag page upgrades manifest generic /releases link instead of duplicating.
+	merged := mergeDownloads(
+		[]DownloadOption{
+			{Label: "Gitee 最新发行", Source: "gitee", Kind: "page", URL: "https://gitee.com/coldestbow30654/goi-duel/releases"},
+			{Label: "自建 Gitea 发行", Source: "gitea", Kind: "page", URL: "https://git.blym.top/COLDESTBOW30654/goi-duel/releases"},
+			{Label: "GitHub 全量发行", Source: "github", Kind: "page", URL: "https://github.com/COLDESTBOW30654/goi-duel/releases"},
+			{Label: "网盘备用", Source: "custom", Kind: "page", URL: "https://pan.example.com/goi"},
+		},
+		[]DownloadOption{
+			{Label: "gitea 发行页 (v2.2.0)", Source: "gitea", Kind: "page", URL: "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/v2.2.0"},
+		},
+		"",
+	)
+	if len(merged) != 4 {
+		t.Fatalf("expected 4 unique pages (3 repos + 1 custom), got %d: %+v", len(merged), merged)
+	}
+	if merged[1].Label != "自建 Gitea 发行" || !strings.HasSuffix(merged[1].URL, "/releases/tag/v2.2.0") {
+		t.Fatalf("expected gitea entry upgraded in place, got %+v", merged[1])
+	}
 }
 
 func TestConfigMigrationAndVocabSilentGuard(t *testing.T) {

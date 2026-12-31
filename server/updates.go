@@ -560,8 +560,12 @@ func inferDownloadKind(rawURL, declared string) string {
 
 func mergeDownloads(primary []DownloadOption, extra []DownloadOption, sharedSHA string) []DownloadOption {
 	seen := map[string]bool{}
+	pageIdxBySource := map[string]int{}
+	isRepoSource := func(src string) bool {
+		return src == "gitee" || src == "gitea" || src == "github"
+	}
 	var out []DownloadOption
-	add := func(opt DownloadOption) {
+	add := func(opt DownloadOption, fromExtra bool) {
 		opt.URL = strings.TrimSpace(opt.URL)
 		if opt.URL == "" || (!strings.HasPrefix(opt.URL, "http://") && !strings.HasPrefix(opt.URL, "https://")) {
 			return
@@ -569,8 +573,20 @@ func mergeDownloads(primary []DownloadOption, extra []DownloadOption, sharedSHA 
 		if seen[opt.URL] {
 			return
 		}
-		seen[opt.URL] = true
 		opt.Kind = inferDownloadKind(opt.URL, opt.Kind)
+		if fromExtra && opt.Kind == "page" && isRepoSource(opt.Source) {
+			if idx, ok := pageIdxBySource[opt.Source]; ok {
+				// Upgrade generic /releases link to specific /releases/tag/<ver> without duplicating the button.
+				cur := strings.TrimRight(out[idx].URL, "/")
+				if strings.HasSuffix(cur, "/releases") && strings.Contains(opt.URL, "/releases/tag/") {
+					delete(seen, out[idx].URL)
+					out[idx].URL = opt.URL
+					seen[opt.URL] = true
+				}
+				return
+			}
+		}
+		seen[opt.URL] = true
 		if opt.SHA256 == "" && (opt.Kind == "exe" || opt.Kind == "zip") {
 			opt.SHA256 = strings.ToLower(strings.TrimSpace(sharedSHA))
 		} else {
@@ -583,13 +599,18 @@ func mergeDownloads(primary []DownloadOption, extra []DownloadOption, sharedSHA 
 				opt.Label = fmt.Sprintf("%s (%s)", opt.Source, strings.ToUpper(opt.Kind))
 			}
 		}
+		if opt.Kind == "page" && isRepoSource(opt.Source) {
+			if _, ok := pageIdxBySource[opt.Source]; !ok {
+				pageIdxBySource[opt.Source] = len(out)
+			}
+		}
 		out = append(out, opt)
 	}
 	for _, d := range primary {
-		add(d)
+		add(d, false)
 	}
 	for _, d := range extra {
-		add(d)
+		add(d, true)
 	}
 	return out
 }
