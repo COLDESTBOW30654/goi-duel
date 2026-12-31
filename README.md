@@ -31,7 +31,7 @@
   - 默认源顺序 `Gitee → Gitea → GitHub`，使用完整仓库 URL 并防缓存重查；
   - 公告、更新日志、强制更新（`forceUpdate` / `minVersion`）、直链 `.exe`/`.zip` 下载及 `SHA256` 校验由 `manifests/` 驱动，Releases API 仅在清单失败或无下载项时兜底；
   - 默认启用词库静默更新（保留用户显式关闭选项），对战中更新自动延迟至回首页生效，提供实时更新进度胶囊；
-  - Windows 自更新采用无黑框纯 ASCII `apply_update.ps1` + UTF-8 JSON 配置，自动备份旧 `.exe` 并复用原端口窗口刷新。
+  - Windows 自更新采用 Go 原生 `-apply-update` 模式（零 `powershell.exe` / `cmd.exe` 依赖），嵌入正规 Windows 版本信息与应用图标，自动备份旧 `.exe` 并复用原端口窗口刷新。
 
 ## 本地构建与发布
 

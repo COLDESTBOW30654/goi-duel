@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	AppVersion           = "2.2.3"
+	AppVersion           = "2.2.4"
 	DefaultVocabVersion  = "2026.12.31-r1"
 	CurrentConfigVersion = 2
 	MaxBackups           = 10

@@ -2,6 +2,16 @@
   "updatedAt": "2026-12-31",
   "items": [
     {
+      "id": "ann-20261231-v224",
+      "title": "語彙対決 v2.2.4 发布",
+      "level": "info",
+      "pinned": false,
+      "date": "2026-12-31",
+      "content": "自更新升级为 Go 原生 -apply-update 模式（零 PowerShell 依赖），构建保留符号表并嵌入正规 Windows 版本信息与应用图标，大幅降低杀软误报。",
+      "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+      "linkText": "查看发行版"
+    },
+    {
       "id": "ann-20261231-v223",
       "title": "語彙対決 v2.2.3 发布",
       "level": "info",

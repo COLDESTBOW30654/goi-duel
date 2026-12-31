@@ -14,7 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
+
+const winSynchronize = 0x00100000
 
 type applyUpdateExtra struct {
 	Src string `json:"src"`
@@ -33,60 +36,6 @@ type applyUpdatePlan struct {
 	Extras      []applyUpdateExtra `json:"extras"`
 }
 
-const applyUpdatePS1 = "param([Parameter(Mandatory=$true)][string]$ConfigPath)\r\n" +
-	"$ErrorActionPreference = 'Stop'\r\n" +
-	"$plan = $null\r\n" +
-	"try {\r\n" +
-	"  $raw = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)\r\n" +
-	"  $plan = $raw | ConvertFrom-Json\r\n" +
-	"  $deadline = (Get-Date).AddSeconds(20)\r\n" +
-	"  while ((Get-Date) -lt $deadline) {\r\n" +
-	"    $proc = Get-Process -Id $plan.pid -ErrorAction SilentlyContinue\r\n" +
-	"    if (-not $proc) { break }\r\n" +
-	"    Start-Sleep -Milliseconds 250\r\n" +
-	"  }\r\n" +
-	"  $backupDir = Split-Path -Parent $plan.backupPath\r\n" +
-	"  if ($backupDir -and -not (Test-Path -LiteralPath $backupDir)) {\r\n" +
-	"    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null\r\n" +
-	"  }\r\n" +
-	"  Copy-Item -LiteralPath $plan.currentExe -Destination $plan.backupPath -Force\r\n" +
-	"  $copied = $false\r\n" +
-	"  $lastErr = $null\r\n" +
-	"  for ($i = 0; $i -lt 12; $i++) {\r\n" +
-	"    try {\r\n" +
-	"      Copy-Item -LiteralPath $plan.stagedPath -Destination $plan.currentExe -Force\r\n" +
-	"      $copied = $true\r\n" +
-	"      break\r\n" +
-	"    } catch {\r\n" +
-	"      $lastErr = $_\r\n" +
-	"      Start-Sleep -Milliseconds 350\r\n" +
-	"    }\r\n" +
-	"  }\r\n" +
-	"  if (-not $copied) { throw $lastErr }\r\n" +
-	"  foreach ($ex in $plan.extras) {\r\n" +
-	"    if (Test-Path -LiteralPath $ex.src) {\r\n" +
-	"      Copy-Item -LiteralPath $ex.src -Destination $ex.dst -Force\r\n" +
-	"    }\r\n" +
-	"  }\r\n" +
-	"  Remove-Item -LiteralPath $plan.stagedPath -Force -ErrorAction SilentlyContinue\r\n" +
-	"  foreach ($ex in $plan.extras) {\r\n" +
-	"    Remove-Item -LiteralPath $ex.src -Force -ErrorAction SilentlyContinue\r\n" +
-	"  }\r\n" +
-	"  if ($plan.restartArgs -and $plan.restartArgs.Count -gt 0) {\r\n" +
-	"    Start-Process -FilePath $plan.currentExe -ArgumentList $plan.restartArgs -WorkingDirectory $plan.exeDir | Out-Null\r\n" +
-	"  } else {\r\n" +
-	"    Start-Process -FilePath $plan.currentExe -WorkingDirectory $plan.exeDir | Out-Null\r\n" +
-	"  }\r\n" +
-	"  Remove-Item -LiteralPath $ConfigPath -Force -ErrorAction SilentlyContinue\r\n" +
-	"  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\r\n" +
-	"} catch {\r\n" +
-	"  $msg = \"$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $($_.Exception.Message)\"\r\n" +
-	"  if ($plan -and $plan.errorLog) {\r\n" +
-	"    [System.IO.File]::WriteAllText($plan.errorLog, $msg, [System.Text.Encoding]::UTF8)\r\n" +
-	"  }\r\n" +
-	"  exit 1\r\n" +
-	"}\r\n"
-
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -98,6 +47,122 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func copyFileOverwrite(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func waitForPIDExit(pid int, timeout time.Duration) {
+	if pid <= 0 {
+		return
+	}
+	h, err := syscall.OpenProcess(winSynchronize, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer syscall.CloseHandle(h)
+	_, _ = syscall.WaitForSingleObject(h, uint32(timeout/time.Millisecond))
+}
+
+func runApplyUpdateHelper(planPath string) error {
+	raw, err := os.ReadFile(planPath)
+	if err != nil {
+		return err
+	}
+	var plan applyUpdatePlan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return err
+	}
+
+	writeErrLog := func(e error) error {
+		if plan.ErrorLog != "" {
+			msg := fmt.Sprintf("%s %s\n", time.Now().Format("2006-01-02 15:04:05"), e.Error())
+			_ = os.MkdirAll(filepath.Dir(plan.ErrorLog), 0o755)
+			_ = os.WriteFile(plan.ErrorLog, []byte(msg), 0o644)
+		}
+		return e
+	}
+
+	waitForPIDExit(plan.PID, 20*time.Second)
+
+	if err := copyFileOverwrite(plan.CurrentExe, plan.BackupPath); err != nil {
+		return writeErrLog(fmt.Errorf("backup failed: %w", err))
+	}
+
+	var lastErr error
+	copied := false
+	for i := 0; i < 12; i++ {
+		if err := copyFileOverwrite(plan.StagedPath, plan.CurrentExe); err == nil {
+			copied = true
+			break
+		} else {
+			lastErr = err
+			time.Sleep(350 * time.Millisecond)
+		}
+	}
+	if !copied {
+		return writeErrLog(fmt.Errorf("replace executable failed: %w", lastErr))
+	}
+
+	for _, ex := range plan.Extras {
+		if _, err := os.Stat(ex.Src); err == nil {
+			if err := copyFileOverwrite(ex.Src, ex.Dst); err != nil {
+				return writeErrLog(fmt.Errorf("copy extra %s failed: %w", filepath.Base(ex.Dst), err))
+			}
+		}
+	}
+
+	cmd := exec.Command(plan.CurrentExe, plan.RestartArgs...)
+	cmd.Dir = plan.ExeDir
+	if err := cmd.Start(); err != nil {
+		return writeErrLog(fmt.Errorf("relaunch failed: %w", err))
+	}
+	return nil
+}
+
+func cleanupFinishedUpdateFiles(exePath string) {
+	updateDir := filepath.Join(filepath.Dir(exePath), "update")
+	planPath := filepath.Join(updateDir, "apply_update.json")
+	if _, err := os.Stat(planPath); err != nil {
+		return
+	}
+	// Give the just-finished staged.exe helper a moment to exit before deleting it.
+	for i := 0; i < 10; i++ {
+		staged := filepath.Join(updateDir, "staged.exe")
+		err := os.Remove(staged)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	_ = os.Remove(planPath)
+	_ = os.Remove(filepath.Join(updateDir, "apply_update.ps1"))
+	if entries, err := os.ReadDir(updateDir); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "extra_") {
+				_ = os.Remove(filepath.Join(updateDir, e.Name()))
+			}
+		}
+	}
 }
 
 func (s *Store) ApplyStagedUpdateAndRestart(currentExe string, port int) error {
@@ -119,7 +184,6 @@ func (s *Store) ApplyStagedUpdateAndRestart(currentExe string, port int) error {
 	}
 	exeDir := filepath.Dir(currentExe)
 	backupPath := filepath.Join(s.dataDir, "backups", fmt.Sprintf("app_%s.exe.bak", AppVersion))
-	psPath := filepath.Join(updateDir, "apply_update.ps1")
 	planPath := filepath.Join(updateDir, "apply_update.json")
 	errorLog := filepath.Join(updateDir, "apply_error.log")
 	_ = os.Remove(errorLog)
@@ -158,9 +222,6 @@ func (s *Store) ApplyStagedUpdateAndRestart(currentExe string, port int) error {
 	if err := os.WriteFile(planPath, planBytes, 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(psPath, []byte(applyUpdatePS1), 0o644); err != nil {
-		return err
-	}
 
 	s.SetProgress(UpdateProgress{
 		Active:        true,
@@ -170,17 +231,7 @@ func (s *Store) ApplyStagedUpdateAndRestart(currentExe string, port int) error {
 		Percent:       100,
 	})
 
-	cmd := exec.Command(
-		"powershell.exe",
-		"-NoProfile",
-		"-ExecutionPolicy", "Bypass",
-		"-WindowStyle", "Hidden",
-		"-File", psPath,
-		"-ConfigPath", planPath,
-	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x08000000, // CREATE_NO_WINDOW (do not combine with DETACHED_PROCESS)
-	}
+	cmd := exec.Command(st.StagedPath, "-apply-update", planPath)
+	cmd.Dir = exeDir
 	return cmd.Start()
 }

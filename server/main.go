@@ -56,12 +56,22 @@ func main() {
 	noOpen := flag.Bool("no-open", false, "do not launch browser window automatically")
 	portFlag := flag.Int("port", 18432, "preferred localhost port")
 	dataFlag := flag.String("data", "", "override data directory (default: <exe>/data)")
+	applyUpdateFlag := flag.String("apply-update", "", "internal: apply staged update from plan JSON")
 	flag.Parse()
+
+	if *applyUpdateFlag != "" {
+		if err := runApplyUpdateHelper(*applyUpdateFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "apply-update failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	exePath, err := os.Executable()
 	if err != nil {
 		log.Fatalf("resolve executable path: %v", err)
 	}
+	go cleanupFinishedUpdateFiles(exePath)
 	dataDir := *dataFlag
 	if dataDir == "" {
 		dataDir = filepath.Join(filepath.Dir(exePath), "data")

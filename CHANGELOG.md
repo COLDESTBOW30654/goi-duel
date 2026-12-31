@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.4 (2026-12-31)
+- 自更新替换为 Go 原生 `-apply-update` 模式（使用 Win32 `WaitForSingleObject` 等待旧进程退出、备份、带锁重试覆盖与重启），彻底移除 `powershell.exe` / `cmd.exe` 运行时依赖，同时显著降低杀软启发式误报并支持无 PowerShell 系统
+- 构建去除 `-s -w` 符号剥离，并通过 `go-winres` 嵌入正规 Windows PE VersionInfo（产品名、版本号、AGPL-3.0 版权说明）、DPI 感知清单与朱印「語」应用图标
+
 ## 2.2.3 (2026-12-31)
 - 修复 Windows 更新脚本启动标志冲突（移除 `DETACHED_PROCESS`，仅保留 `CREATE_NO_WINDOW`），解决 `powershell.exe` 静默退出导致重启更新失败的问题
 - 简化启动器 `打开游戏.bat` 为纯 ASCII `for %%F` 通配符写法（零 PowerShell 依赖）

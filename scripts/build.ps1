@@ -33,14 +33,23 @@ if (Test-Path "server\embedded\web") { Remove-Item -Recurse -Force "server\embed
 New-Item -ItemType Directory -Force -Path "server\embedded\web" | Out-Null
 Copy-Item -Recurse -Force "web\dist\*" "server\embedded\web\"
 
-# 4. Build Go portable executable
+# 4. Build Go portable executable (with Windows PE VersionInfo/icon/manifest, keeping Go symbols to avoid AV false positives)
 Write-Host "==> Building portable Go executable..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path "dist\data\audio\bgm","dist\data\audio\words","dist\data\sfx","dist\data\backups" | Out-Null
 Push-Location server
+$WinRes = Get-Command go-winres -ErrorAction SilentlyContinue
+if (-not $WinRes) {
+    $gpBin = Join-Path (go env GOPATH).Trim() "bin\go-winres.exe"
+    if (Test-Path $gpBin) { $WinRes = $gpBin }
+}
+if ($WinRes -and (Test-Path "winres\winres.json")) {
+    & $WinRes make --in winres\winres.json --arch amd64
+    if ($LASTEXITCODE -ne 0) { throw "go-winres failed" }
+}
 go test ./...
 if ($LASTEXITCODE -ne 0) { throw "go test failed" }
 $BuildTime = (Get-Date -Format "yyyy-MM-dd HH:mm")
-go build -ldflags "-s -w -H=windowsgui -X 'main.BuildTime=$BuildTime'" -o "$Root\dist\日语单词对战.exe" .
+go build -ldflags "-H=windowsgui -X 'main.BuildTime=$BuildTime'" -o "$Root\dist\日语单词对战.exe" .
 if ($LASTEXITCODE -ne 0) { throw "go build failed" }
 Pop-Location
 

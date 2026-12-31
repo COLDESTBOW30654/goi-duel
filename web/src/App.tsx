@@ -623,7 +623,7 @@ export function App() {
 
       {isForcedUpdate && updateState && (
         <ForceUpdateModal
-          currentVersion={version?.version || "2.2.3"}
+          currentVersion={version?.version || "2.2.4"}
           state={updateState}
           result={(updateState.lastAppCheck as AppUpdateCheckResult) || null}
           busy={forceBusy}

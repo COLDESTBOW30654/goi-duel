@@ -51,7 +51,8 @@
 - **Safe self-update replacement**:
   - Never overwrite user `<exeDir>/data/` when extracting `.zip` release updates.
   - Require valid `SHA256` verification (per-mirror or shared) before staging/applying any update, and always create a backup before overwriting vocab or executables.
-  - On Windows, perform executable replacement via pure-ASCII CRLF `apply_update.ps1` + UTF-8 JSON `apply_update.json` launched hidden with `powershell.exe` (never UTF-8/LF `.bat` containing Chinese paths), with file-lock retries and `update/apply_error.log`.
+  - On Windows, perform executable replacement via native Go `-apply-update <update/apply_update.json>` executed by `update/staged.exe` (zero `powershell.exe` / `cmd.exe` / `.bat` runtime dependency), using Win32 `WaitForSingleObject`, file-lock retries, backup, and `update/apply_error.log`; clean up leftover `staged.exe` / `apply_update.json` / `extra_*` on next startup.
+  - Keep standard Go symbols (do **not** pass `-s -w`) and embed Windows PE VersionInfo, manifest, and icon via `server/winres/` (`go-winres`) to reduce Windows Defender ML false positives.
   - Startup update/announcement checks must run asynchronously with short timeouts so offline classrooms are never blocked.
 
 ## 7. Verification
