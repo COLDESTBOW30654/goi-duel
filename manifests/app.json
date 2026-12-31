@@ -1,11 +1,21 @@
 {
-  "version": "2.2.0",
+  "version": "2.2.1",
   "minVersion": "2.2.0",
-  "forceUpdate": true,
+  "forceUpdate": false,
   "silentUpdate": true,
   "releaseDate": "2026-12-31",
-  "notes": "默认启用词库静默更新，新增实时更新进度胶囊、对战中延迟安全刷新、程序重启复用窗口自动刷新与 scripts/release.ps1。请更新至 v2.2.0 后继续使用。",
+  "notes": "修复 Windows 中文路径自更新替换脚本编码问题（改为无黑框 PowerShell 静默替换），更新源改为清单唯一权威，并过滤 Gitee 源码包及重复发行页按钮。",
   "changelog": [
+    {
+      "version": "2.2.1",
+      "date": "2026-12-31",
+      "items": [
+        "Windows 更新重启脚本改为纯 ASCII apply_update.ps1 + UTF-8 JSON 配置，无黑框静默替换并支持文件锁重试与错误日志",
+        "更新检查改为仓库清单（manifests/app.json）唯一权威，仅在清单失败或无下载项时回退 Releases API",
+        "过滤 Gitee Releases API 自动返回的 /archive/ 源码包",
+        "合并同源 /releases/tag/<ver> 至既有发行页按钮，消除重复链接"
+      ]
+    },
     {
       "version": "2.2.0",
       "date": "2026-12-31",
@@ -38,33 +48,33 @@
     }
   ],
   "downloadUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
-  "sha256": "e5afb0aedd3f39b8fd7eae5f0de6e88dd91072a8f1f7143e3013cebb0cbfafd5",
+  "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d",
   "downloads": [
     {
       "label": "Gitee 直链更新 (ZIP)",
       "source": "gitee",
       "kind": "zip",
-      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/download/v2.2.0/goi-duel-2.2.0-win-x64.zip",
-      "sha256": "e5afb0aedd3f39b8fd7eae5f0de6e88dd91072a8f1f7143e3013cebb0cbfafd5"
+      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/download/v2.2.1/goi-duel-2.2.1-win-x64.zip",
+      "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d"
     },
     {
       "label": "自建 Gitea 直链更新 (ZIP)",
       "source": "gitea",
       "kind": "zip",
-      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/download/v2.2.0/goi-duel-2.2.0-win-x64.zip",
-      "sha256": "e5afb0aedd3f39b8fd7eae5f0de6e88dd91072a8f1f7143e3013cebb0cbfafd5"
+      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/download/v2.2.1/goi-duel-2.2.1-win-x64.zip",
+      "sha256": "845cd91a6ace83c8b2752df25cf44e96f1fd55329139991d5f56b0dc0ee3b66d"
     },
     {
       "label": "Gitee 最新发行",
       "source": "gitee",
       "kind": "page",
-      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/tag/v2.2.0"
+      "url": "https://gitee.com/coldestbow30654/goi-duel/releases/tag/v2.2.1"
     },
     {
       "label": "自建 Gitea 发行",
       "source": "gitea",
       "kind": "page",
-      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/v2.2.0"
+      "url": "https://git.blym.top/COLDESTBOW30654/goi-duel/releases/tag/v2.2.1"
     },
     {
       "label": "GitHub 全量发行",

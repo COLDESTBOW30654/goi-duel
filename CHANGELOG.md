@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1 (2026-12-31)
+- 修复 Windows 更新重启脚本在中文路径下因 `cmd.exe` UTF-8/LF 编码错位导致报错卡住的问题，改为纯 ASCII `apply_update.ps1` + UTF-8 JSON 配置无黑框静默替换（带文件锁重试与错误日志）
+- 调整更新检查策略为仓库清单（`manifests/app.json`）唯一权威，仅在清单拉取失败或未配置下载项时回退 Releases API
+- 过滤 Gitee Releases API 自动生成的 `/archive/` 源码包，避免误显示为更新包
+- 合并 Releases API 具体版本页至同源通用发行页，消除重复外部下载按钮
+
 ## 2.2.0 (2026-12-31)
 - 默认启用词库静默更新（通过 `configVersion` 迁移，保留用户显式关闭选项）
 - 新增独立 `lastAppliedRemoteVocabVersion`，避免老师本地微调词库被相同远端版本覆盖

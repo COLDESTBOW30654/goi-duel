@@ -2,10 +2,20 @@
   "updatedAt": "2026-12-31",
   "items": [
     {
+      "id": "ann-20261231-v221",
+      "title": "語彙対決 v2.2.1 发布",
+      "level": "info",
+      "pinned": false,
+      "date": "2026-12-31",
+      "content": "修复 Windows 中文路径自更新替换脚本编码问题（改为无黑框 PowerShell 静默替换），更新源改为清单唯一权威，并过滤 Gitee 源码包与重复发行页按钮。",
+      "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",
+      "linkText": "查看发行版"
+    },
+    {
       "id": "ann-20261231-v22",
       "title": "語彙対決 v2.2.0 发布（已启用强制更新）",
-      "level": "urgent",
-      "pinned": true,
+      "level": "info",
+      "pinned": false,
       "date": "2026-12-31",
       "content": "v2.2.0 默认启用词库静默更新，新增实时进度胶囊、对战中延迟安全刷新、程序重启复用窗口自动刷新与一键发布脚本 scripts/release.ps1。低于 v2.2.0 的旧版本需更新后继续使用。",
       "linkUrl": "https://github.com/COLDESTBOW30654/goi-duel/releases",

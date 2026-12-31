@@ -39,12 +39,20 @@
   - Self-hosted Gitea: `https://git.blym.top/COLDESTBOW30654/goi-duel`
   - GitHub (full release history archive): `https://github.com/COLDESTBOW30654/goi-duel`
 - Fallback order: `Gitee → Gitea → GitHub`.
+- **Manifest-authoritative updates**: Drive announcements, changelog, `forceUpdate` / `minVersion`, vocab updates, silent updates, `downloads[]`, and `SHA256` from `manifests/` directly. Only fall back to Releases Latest API when `manifests/app.json` fails across all mirrors or defines no download links (anonymous `api.github.com` is rate-limited at `403`).
+- When Releases API fallback runs: skip `/archive/` source code archives (e.g. Gitee returns `vX.Y.Z.zip` in `assets[]`) and upgrade generic `/releases` page links in place to `/releases/tag/<ver>` instead of duplicating buttons per source.
 - Always re-fetch remote version/manifest info on every check (with cache-busting & `Cache-Control: no-cache`)—even if a newer version was already detected or staged earlier—and supersede stale staged updates when an even newer version appears.
-- Drive app releases from platform Releases (plus optional custom/external download URLs, supporting both direct `.exe`/`.zip` downloads and external web/cloud-drive links).
-- Never overwrite user `<exeDir>/data/` when extracting `.zip` release updates.
-- Drive announcements, changelog, force updates (`forceUpdate` / `minVersion`), vocab updates, and silent updates from repository manifests (`manifests/`) with Releases Latest API fallback.
-- Require valid `SHA256` verification (per-mirror or shared) before applying any silent/auto update, and always create a backup before overwriting vocab or executables.
-- Startup update/announcement checks must run asynchronously with short timeouts so offline classrooms are never blocked.
+- **Release packaging checklist**:
+  1. Run `pwsh -ExecutionPolicy Bypass -File scripts\release.ps1 -Version <x.y.z> -UpdateManifest` (add `-IncludeGithubDirect` only if uploading the asset to GitHub Releases too) to build `dist/releases/goi-duel-<x.y.z>-win-x64.zip` (strictly excluding `data/` and `private_assets/`) and sync `sha256` + `downloads[]` into `manifests/app.json`.
+  2. Never re-zip manually after computing `SHA256`. Never commit `dist/`, `dist/releases/`, or binaries to Git.
+  3. Commit updated `manifests/`, `CHANGELOG.md`, and code; push `main` and formal tag `v<x.y.z>` (not draft/prerelease).
+  4. Upload the exact `goi-duel-<x.y.z>-win-x64.zip` asset to Gitee/Gitea (and optionally GitHub) formal Release `v<x.y.z>`.
+  5. Confirm mirror sync and verify `HEAD` returns `200` on every direct URL listed in `manifests/app.json`.
+- **Safe self-update replacement**:
+  - Never overwrite user `<exeDir>/data/` when extracting `.zip` release updates.
+  - Require valid `SHA256` verification (per-mirror or shared) before staging/applying any update, and always create a backup before overwriting vocab or executables.
+  - On Windows, perform executable replacement via pure-ASCII CRLF `apply_update.ps1` + UTF-8 JSON `apply_update.json` launched hidden with `powershell.exe` (never UTF-8/LF `.bat` containing Chinese paths), with file-lock retries and `update/apply_error.log`.
+  - Startup update/announcement checks must run asynchronously with short timeouts so offline classrooms are never blocked.
 
 ## 7. Verification
 - After changes, run `go vet ./...`, `go test ./...`, `npx tsc --noEmit`, `vite build`, and verify via `scripts/build.ps1`.
